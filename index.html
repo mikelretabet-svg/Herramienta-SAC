@@ -1860,11 +1860,7 @@ async function approveSwap(id){const sw=state.swapRequests.find(s=>s.id===id);if
   const d=new Date(sw.date+'T12:00:00'),re=employees.find(e=>e.id===sw.requester_id),ce=employees.find(e=>e.id===sw.cover_id),ra=getAssign(d,sw.requester_id);
   state.assignments[aKey(d,sw.requester_id)]={type:'swap',modified:true,reason:`Cambio con ${ce?.name||'?'}`};await dbSaveAssignment(d,sw.requester_id,'swap',`Cambio con ${ce?.name||'?'}`);
   if(sw.requester_shift&&SHIFTS[sw.requester_shift]){state.assignments[aKey(d,sw.cover_id)]={type:sw.requester_shift,modified:true,reason:`Cubre a ${re?.name||'?'}`};await dbSaveAssignment(d,sw.cover_id,sw.requester_shift,`Cubre a ${re?.name||'?'}`);checkAndCreateDebt(d,sw.cover_id)}
-<<<<<<< HEAD
-  await db.from('swap_requests').update({status:'approved',resolved_at:sw.resolved_at}).eq('id',id);
-=======
   await dbWrite(db.from('swap_requests').update({status:'approved',resolved_at:sw.resolved_at}).eq('id',id), 'actualizar la solicitud de cambio');
->>>>>>> produccion
   await addLog(sw.requester_id,sw.date,'pending','approved',`Cambio aprobado: ${re?.name||'?'}↔${ce?.name||'?'}`);
   renderAll();showToast(`✅ Aprobado: ${re?.name||'?'} ↔ ${ce?.name||'?'}`,'success')}
 
