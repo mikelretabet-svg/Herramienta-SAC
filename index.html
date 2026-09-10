@@ -7,6 +7,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://*.supabase.co; img-src 'self' data: blob:;">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="sac-core.js"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
 :root{--bg:#0f1117;--bg2:#1a1d27;--bg3:#242836;--bg4:#2e3344;--text:#f1f3f5;--text2:#c9cdd4;--text3:#9aa0b0;--accent:#6366f1;--accent2:#818cf8;--morning:#4FC3F7;--morning-bg:rgba(79,195,247,.28);--mid:#81C784;--mid-bg:rgba(129,199,132,.28);--afternoon:#FFB74D;--afternoon-bg:rgba(255,183,77,.28);--closing:#BA68C8;--closing-bg:rgba(186,104,200,.28);--sick:#E57373;--sick-bg:rgba(229,115,115,.28);--vacation:#FFF176;--vacation-bg:rgba(255,241,118,.5);--permission:#F48FB1;--permission-bg:rgba(244,143,177,.5);--paternity:#90CAF9;--paternity-bg:rgba(144,202,249,.5);--swap:#4DD0E1;--swap-bg:rgba(77,208,225,.28);--danger:#ef4444;--warning:#f59e0b;--success:#22c55e;--border:#2e3344;--shadow:0 4px 24px rgba(0,0,0,.3)}
@@ -220,271 +221,14 @@
 <div class="toast" id="toast"></div>
 
 <script>
-// Security: HTML escape function to prevent XSS
-function esc(s){if(s===null||s===undefined)return '';const d=document.createElement('div');d.textContent=String(s);return d.innerHTML}
+// El núcleo compartido vive ahora en sac-core.js, cargado antes que este
+// script: constantes (SHIFTS, ABSENCES, COVERAGE_MIN, MONTHS...), utilidades
+// de fecha, getAssign/setAssign, deudas, cobertura, validación, motor de
+// sustituciones, nómina (NIGHT_HOURS, getMonthNightFestive), showToast y las
+// escrituras a Supabase (dbSaveAssignment, dbSaveDebt).
 
-// ===================== SUPABASE =====================
-const SUPABASE_URL = 'https://slmoftaapllhshmbtwpb.supabase.co';
-const SUPABASE_KEY = 'sb_publishable_oJ3mptvnxvmri14xu2cbow__05Gdy5r';
-const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-
-let currentUser = null; // {id, username, display_name, role}
-
-// ===================== DATA MODEL =====================
-const SHIFTS={morning:{id:'morning',name:'Mañana',time:'08:00-16:00',start:8,end:16,color:'#4FC3F7',abbr:'M'},mid:{id:'mid',name:'Medio',time:'12:00-20:00',start:12,end:20,color:'#81C784',abbr:'Me'},afternoon:{id:'afternoon',name:'Tarde',time:'15:00-23:00',start:15,end:23,color:'#FFB74D',abbr:'T'},closing:{id:'closing',name:'Cierre',time:'16:00-24:00',start:16,end:24,color:'#BA68C8',abbr:'C'},afternoon_14_22:{id:'afternoon_14_22',name:'Tarde 14-22',time:'14:00-22:00',start:14,end:22,color:'#FFB74D',abbr:'T*'},jesus_fri:{id:'jesus_fri',name:'Viernes',time:'15:00-00:00',start:15,end:24,color:'#BA68C8',abbr:'VJ'},jesus_sat:{id:'jesus_sat',name:'Sábado',time:'12:00-20:00',start:12,end:20,color:'#81C784',abbr:'SJ'},jesus_sun:{id:'jesus_sun',name:'Domingo',time:'15:00-00:00',start:15,end:24,color:'#BA68C8',abbr:'DJ'},c_07301545:{id:'c_07301545',name:'07:30-15:45',time:'07:30-15:45',start:7.5,end:15.75,color:'#4FC3F7',abbr:'M*',hidden:true},c_08151600:{id:'c_08151600',name:'08:15-16:00',time:'08:15-16:00',start:8.25,end:16.0,color:'#4FC3F7',abbr:'M*',hidden:true},c_08301430:{id:'c_08301430',name:'08:30-14:30',time:'08:30-14:30',start:8.5,end:14.5,color:'#4FC3F7',abbr:'M*',hidden:true},c_08301600:{id:'c_08301600',name:'08:30-16:00',time:'08:30-16:00',start:8.5,end:16.0,color:'#4FC3F7',abbr:'M*',hidden:true},c_08301630:{id:'c_08301630',name:'08:30-16:30',time:'08:30-16:30',start:8.5,end:16.5,color:'#4FC3F7',abbr:'M*',hidden:true},c_09301630:{id:'c_09301630',name:'09:30-16:30',time:'09:30-16:30',start:9.5,end:16.5,color:'#4FC3F7',abbr:'M*',hidden:true},c_10301830:{id:'c_10301830',name:'10:30-18:30',time:'10:30-18:30',start:10.5,end:18.5,color:'#4FC3F7',abbr:'M*',hidden:true},c_11001900:{id:'c_11001900',name:'11:00-19:00',time:'11:00-19:00',start:11.0,end:19.0,color:'#4FC3F7',abbr:'M*',hidden:true},c_11002300:{id:'c_11002300',name:'11:00-23:00',time:'11:00-23:00',start:11.0,end:23.0,color:'#4FC3F7',abbr:'M*',hidden:true},c_12001830:{id:'c_12001830',name:'12:00-18:30',time:'12:00-18:30',start:12.0,end:18.5,color:'#FFB74D',abbr:'T*',hidden:true},c_12002100:{id:'c_12002100',name:'12:00-21:00',time:'12:00-21:00',start:12.0,end:21.0,color:'#FFB74D',abbr:'T*',hidden:true},c_15000000:{id:'c_15000000',name:'15:00-00:00',time:'15:00-00:00',start:15.0,end:24.0,color:'#FFB74D',abbr:'T*',hidden:true},c_15002345:{id:'c_15002345',name:'15:00-23:45',time:'15:00-23:45',start:15.0,end:23.75,color:'#FFB74D',abbr:'T*',hidden:true},c_15302300:{id:'c_15302300',name:'15:30-23:00',time:'15:30-23:00',start:15.5,end:23.0,color:'#FFB74D',abbr:'T*',hidden:true},c_15302315:{id:'c_15302315',name:'15:30-23:15',time:'15:30-23:15',start:15.5,end:23.25,color:'#FFB74D',abbr:'T*',hidden:true},c_16002345:{id:'c_16002345',name:'16:00-23:45',time:'16:00-23:45',start:16.0,end:23.75,color:'#FFB74D',abbr:'T*',hidden:true},c_16302300:{id:'c_16302300',name:'16:30-23:00',time:'16:30-23:00',start:16.5,end:23.0,color:'#FFB74D',abbr:'T*',hidden:true}};
-const ABSENCES={sick:{id:'sick',name:'Baja médica',color:'#E57373'},vacation:{id:'vacation',name:'Vacaciones',color:'#FFF176'},permission:{id:'permission',name:'Permiso',color:'#F48FB1'},paternity:{id:'paternity',name:'Paternidad',color:'#90CAF9'},swap:{id:'swap',name:'Cambio solicitado',color:'#4DD0E1'}};
-const COVERAGE_MIN={morning:3,tarde:3,mid:0};
-
-// Festivos (cargados desde DB)
-let HOLIDAYS={};
-function isHoliday(d){return HOLIDAYS[fmtDate(d)]||null}
-const ANNUAL_HOURS=1698;
-const ANNUAL_VACATION=22;
-const DAYS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
-
-function getShiftHours(type){if(!SHIFTS[type])return 0;return SHIFTS[type].end-SHIFTS[type].start}
-
-let employees = []; // Cargados desde DB
-
-let ROTATION={}
-
-let state={assignments:{},absences:[],swapRequests:[],changelog:[],dayDebts:[],dismissedAlerts:new Set(),dismissedDebts:new Set(),taskAssigns:{},nominaEntries:[],currentWeekStart:getMonday(new Date()),closedDays:['12-25','01-01']};
-
-// ===================== DATE UTILS =====================
-function getMonday(d){d=new Date(d);const day=d.getDay();d.setDate(d.getDate()-day+(day===0?-6:1));return d}
-function addDays(d,n){const r=new Date(d);r.setDate(r.getDate()+n);return r}
-function fmtDate(d){return d.toISOString().split('T')[0]}
-function fmtShort(d){return d.getDate()+'/'+(d.getMonth()+1)}
-function weekDates(m){return Array.from({length:7},(_,i)=>addDays(m,i))}
-function cycleWeek(d){const ref=new Date(2025,0,6);return(((Math.floor((d-ref)/864e5/7)%4)+4)%4)}
-function isClosed(d){const mm=String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');return state.closedDays.includes(mm)}
-
-// ===================== WORK PATTERN HELPERS =====================
-function isWorkDay(d,eid){const a=getAssign(d,eid);return a.type&&SHIFTS[a.type]}
-function getWeekFreeDays(d,eid){const m=getMonday(d);let f=0;for(let i=0;i<7;i++)if(!isWorkDay(addDays(m,i),eid))f++;return f}
-function getConsecutiveIfAssigned(d,eid){let c=1,b=1;while(b<14){if(isWorkDay(addDays(d,-b),eid)){c++;b++}else break}let f=1;while(f<14){if(isWorkDay(addDays(d,f),eid)){c++;f++}else break}return c}
-function getConsecutiveWorkDays(d,eid){if(!isWorkDay(d,eid))return 0;let c=1,b=1;while(b<14){if(isWorkDay(addDays(d,-b),eid)){c++;b++}else break}let f=1;while(f<14){if(isWorkDay(addDays(d,f),eid)){c++;f++}else break}return c}
-function getActiveDebts(eid){return state.dayDebts.filter(d=>d.employee_id===eid&&!d.resolved)}
-function getSwapCountThisYear(eid){const y=String(new Date().getFullYear());return state.swapRequests.filter(s=>s.requester_id===eid&&s.created_at&&s.created_at.startsWith(y)).length}
-
-// Annual stats cache (recalculated per render cycle)
-let _annualCache={};let _annualCacheKey='';
-function getAnnualStats(eid){
-  const ck=fmtDate(state.currentWeekStart);
-  if(_annualCacheKey!==ck)_annualCache={};_annualCacheKey=ck;
-  if(_annualCache[eid])return _annualCache[eid];
-  
-  const year=2026;
-  let totalHours=0,workDays=0,vacDays=0,sickDays=0,patDays=0,permDays=0;
-  let d=new Date(year+'-01-01T12:00:00');
-  const end=new Date(year+'-12-31T12:00:00');
-  
-  while(d<=end){
-    if(!isClosed(d)){
-      const a=getAssign(d,eid);
-      if(a.type&&SHIFTS[a.type]){
-        totalHours+=getShiftHours(a.type);
-        workDays++;
-      } else if(a.type==='vacation'){
-        vacDays++;
-      } else if(a.type==='sick'){
-        sickDays++;
-      } else if(a.type==='paternity'){
-        patDays++;
-      } else if(a.type==='permission'){
-        permDays++;
-      }
-    }
-    d=addDays(d,1);
-  }
-  
-  const hoursRemaining=ANNUAL_HOURS-totalHours;
-  const vacRemaining=ANNUAL_VACATION-vacDays;
-  const hoursPct=Math.min(Math.round(totalHours/ANNUAL_HOURS*100),100);
-  const vacPct=Math.min(Math.round(vacDays/ANNUAL_VACATION*100),100);
-  
-  const result={totalHours,workDays,vacDays,sickDays,patDays,permDays,hoursRemaining,vacRemaining,hoursPct,vacPct};
-  _annualCache[eid]=result;
-  return result;
-}
-function getPendingSwaps(){return state.swapRequests.filter(s=>s.status==='pending')}
-
-// ===================== ASSIGNMENTS =====================
-// Employee availability windows (null = no limit)
-let AVAIL={}
-let HARD_ABS=[]; // Cargados desde DB
-
-
-function aKey(d,eid){return fmtDate(d)+'_'+eid}
-// Pre-computed coverage fixes (VALIDATED: 0 Jesus weekday violations, 58 entries)
-let PRE_ASSIGN={}; // Cargados desde DB
-
-
-// Fixed date-based schedules for temporary employees (no rotation cycle)
-let FIXED_SCHEDULES={}; // Cargados desde DB
-
-// Load sensitive data from Supabase after login
-async function loadConfig(){
-  try{
-    const{data,error}=await db.from('sac_config').select('key,value');
-    if(error)throw error;
-    if(!data||!data.length){console.warn('No config data found in sac_config');return}
-    for(const row of data){
-      if(row.key==='HOLIDAYS')HOLIDAYS=row.value;
-      else if(row.key==='employees')employees=row.value;
-      else if(row.key==='ROTATION')ROTATION=row.value;
-      else if(row.key==='AVAIL')AVAIL=row.value;
-      else if(row.key==='HARD_ABS')HARD_ABS=row.value;
-      else if(row.key==='PRE_ASSIGN'){
-        // PRE_ASSIGN values need to be objects, not plain strings
-        const pa={};
-        for(const[k,v]of Object.entries(row.value)){
-          pa[k]=typeof v==='string'?{type:v}:v;
-        }
-        PRE_ASSIGN=pa;
-      }
-      else if(row.key==='FIXED_SCHEDULES')FIXED_SCHEDULES=row.value;
-    }
-    console.log('Config loaded:',data.length,'blocks');
-  }catch(e){console.error('Failed to load config:',e)}
-}
-
-function getAssign(d,eid){
-  const k=aKey(d,eid);if(state.assignments[k])return state.assignments[k];
-  const abs=getAbsence(d,eid);if(abs)return{type:abs.type,isAbsence:true};
-  const ds=fmtDate(d);
-  const ha=HARD_ABS.find(a=>a.employee_id===eid&&a.start_date<=ds&&a.end_date>=ds);
-  if(ha)return{type:ha.type,isAbsence:true};
-  if(AVAIL[eid]){const _w=AVAIL[eid],_wins=Array.isArray(_w[0])?_w:[_w];if(!_wins.some(function(p){const s=p[0],e=p[1];return(!s||ds>=s)&&(!e||ds<=e)}))return{type:'inactive'}}
-  if(isClosed(d))return{type:'closed'};
-  if(PRE_ASSIGN[k])return PRE_ASSIGN[k];
-  // Fixed schedules (non-rotating employees)
-  if(FIXED_SCHEDULES[eid]){const fs=FIXED_SCHEDULES[eid][ds];return{type:fs||'free',fromRotation:true}}
-  const cw=cycleWeek(d),dow=(d.getDay()+6)%7;
-  if(ROTATION[eid]){const s=ROTATION[eid][cw][dow];return{type:s||'free',fromRotation:true}}
-  return{type:'free'}
-}
-function getAbsence(d,eid){const ds=fmtDate(d);return state.absences.find(a=>a.employee_id===eid&&a.start_date<=ds&&(!a.end_date||a.end_date>=ds)&&a.status==='approved')}
-
-async function setAssign(d,eid,shiftType,reason=''){
-  const prev=getAssign(d,eid);
-  state.assignments[aKey(d,eid)]={type:shiftType,modified:true,reason};
-  checkAndCreateDebt(d,eid);
-  addLog(eid,fmtDate(d),prev.type,shiftType,reason||'Cambio manual');
-  renderAll();showToast('Turno actualizado: '+employees.find(e=>e.id===eid).name,'success');
-  await dbSaveAssignment(d,eid,shiftType,reason);
-}
-
-// ===================== DEBT MANAGEMENT =====================
-async function checkAndCreateDebt(d,eid){
-  const m=getMonday(d),ws=fmtDate(m);let wd=0;
-  for(let i=0;i<7;i++)if(isWorkDay(addDays(m,i),eid))wd++;
-  if(wd>=6){
-    const existing=state.dayDebts.find(db=>db.employee_id===eid&&db.week_str===ws&&!db.resolved);
-    if(!existing){
-      const debt={id:crypto.randomUUID(),employee_id:eid,owed_since:fmtDate(d),week_str:ws,reason:`${employees.find(e=>e.id===eid).name} trabajó ${wd} días (sem ${fmtShort(m)})`,resolved:false,resolved_date:null};
-      state.dayDebts.push(debt);
-      await dbSaveDebt(debt);
-    }
-  }
-}
-// Auto-detect debts from current week's rotation (runs on render)
-function detectWeekDebts(){
-  const dates=weekDates(state.currentWeekStart),ws=fmtDate(dates[0]);
-  for(const emp of employees){
-    let wd=0;for(let i=0;i<7;i++)if(isWorkDay(dates[i],emp.id))wd++;
-    if(wd>=6){
-      const debtId='auto_'+ws+'_'+emp.id;
-      // Skip if dismissed or already exists
-      if(state.dismissedDebts.has(debtId))continue;
-      const anyExisting=state.dayDebts.find(db=>db.employee_id===emp.id&&db.week_str===ws);
-      if(!anyExisting){
-        const debt={id:debtId,employee_id:emp.id,owed_since:ws,week_str:ws,reason:`${emp.name} trabaja ${wd} días (sem ${fmtShort(dates[0])})`,resolved:false,resolved_date:null,auto:true};
-        state.dayDebts.push(debt);
-      }
-    }
-  }
-}
-async function resolveDebt(id){
-  const d=state.dayDebts.find(x=>x.id===id);if(!d)return;
-  d.resolved=true;d.resolved_date=fmtDate(new Date());
-  state.dismissedDebts.add(id);
-  // Remove from array entirely so it doesn't show up
-  state.dayDebts=state.dayDebts.filter(x=>x.id!==id);
-  if(!d.auto)await db.from('day_debts').update({resolved:true,resolved_date:d.resolved_date}).eq('id',id);
-  renderAll();showToast('Deuda compensada ✓','success');
-}
-function findBestDayToReturn(eid){
-  const results=[];const t=new Date();const tardeSh=['mid','jesus_sat','afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun'];const midSh=[];
-  for(let i=1;i<=42;i++){
-    const d=addDays(t,i);if(isClosed(d))continue;
-    const a=getAssign(d,eid);if(!a.type||!SHIFTS[a.type])continue;
-    const{counts}=getDayCoverage(d);
-    const sg=tardeSh.includes(a.type)?'tarde':midSh.includes(a.type)?'mid':'morning';
-    const mn=COVERAGE_MIN[sg]||0;
-    const excess=counts[sg]-mn;
-    if(excess>0){
-      // Verify freeing this day doesn't violate anything for this employee
-      // Just needs excess coverage > 0
-      results.push({date:d,shift:a.type,shiftName:SHIFTS[a.type].name,dayIdx:(d.getDay()+6)%7,excess,group:sg});
-    }
-    if(results.length>=5)break;
-  }
-  return results;
-}
-
-// ===================== COVERAGE =====================
-function getDayCoverage(d){const c={morning:0,mid:0,afternoon:0},n={morning:[],mid:[],afternoon:[]};const tardeSh=['mid','jesus_sat','afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun'];const midSh=[];for(const e of employees){const a=getAssign(d,e.id);if(a.type&&SHIFTS[a.type]){const t=a.type;if(SHIFTS[t].start<12){c.morning++;n.morning.push(e.name)}else{c.afternoon++;n.afternoon.push(e.name)}}}c.tarde=c.afternoon;n.tarde=n.afternoon;return{counts:c,names:n}}
-function getCoverageStatus(d){const{counts}=getDayCoverage(d);const issues=[];if(counts.morning<COVERAGE_MIN.morning)issues.push({shift:'morning',have:counts.morning,need:COVERAGE_MIN.morning});if(counts.tarde<COVERAGE_MIN.tarde)issues.push({shift:'tarde',have:counts.tarde,need:COVERAGE_MIN.tarde});return{counts,issues,ok:issues.length===0}}
-
-// ===================== VALIDATION =====================
-function validate(d,eid,ns){
-  const al=[],emp=employees.find(e=>e.id===eid);if(!emp||!ns||ns==='free'||!SHIFTS[ns])return al;
-  if(emp.restrictions.includes(ns))al.push({type:'block',msg:`${emp.name} tiene restricción de ${SHIFTS[ns].name}`});
-  if(getAbsence(d,eid))al.push({type:'block',msg:`${emp.name} tiene ausencia activa`});
-  if(isClosed(d))al.push({type:'block',msg:'Día cerrado'});
-  const prev=getAssign(addDays(d,-1),eid);if(prev.type&&SHIFTS[prev.type]){const r=(24-SHIFTS[prev.type].end)+SHIFTS[ns].start;if(r<12)al.push({type:'error',msg:`Descanso insuficiente: ${r}h entre ${SHIFTS[prev.type].name} y ${SHIFTS[ns].name} (mín 12h)`})}
-  const next=getAssign(addDays(d,1),eid);if(next.type&&SHIFTS[next.type]){const r=(24-SHIFTS[ns].end)+SHIFTS[next.type].start;if(r<12)al.push({type:'error',msg:`Descanso insuficiente con día siguiente: ${r}h hasta ${SHIFTS[next.type].name} (mín 12h)`})}
-  const con=getConsecutiveIfAssigned(d,eid);if(con>6)al.push({type:'block',msg:`${emp.name} llevaría ${con} días consecutivos (máx 6)`});else if(con===6)al.push({type:'error',msg:`⚠ ${emp.name} llevaría 6 días consecutivos`});
-  const m=getMonday(d);let wwd=0;for(let i=0;i<7;i++){const wd=addDays(m,i);if(fmtDate(wd)===fmtDate(d)){wwd++;continue}if(isWorkDay(wd,eid))wwd++}const wf=7-wwd;
-  if(wf<2)al.push({type:'error',msg:`${emp.name} solo tendría ${wf} día${wf!==1?'s':''} libre${wf!==1?'s':''} esta semana. Se generará deuda.`});
-  return al
-}
-
-// ===================== SUBSTITUTION ENGINE =====================
-function findCandidates(d,sn){
-  // SOLO devuelve candidatos 100% legales: nunca propone a quien rompería
-  // descanso (12h), libranza (>=2 libres/sem) o el máximo de 6 días seguidos.
-  const c=[];for(const emp of employees){
-    const a=getAssign(d,emp.id);if(a.type!=='free')continue;if(emp.restrictions.includes(sn))continue;
-    const v=validate(d,emp.id,sn);if(v.some(x=>x.type==='block'))continue; // restricción, ausencia, día cerrado, >6 seguidos
-    // límite duro de descanso (12h) con el día anterior y el siguiente
-    const prev=getAssign(addDays(d,-1),emp.id),next=getAssign(addDays(d,1),emp.id);
-    if(prev.type&&SHIFTS[prev.type]&&((24-SHIFTS[prev.type].end)+SHIFTS[sn].start)<12)continue;
-    if(next.type&&SHIFTS[next.type]&&((24-SHIFTS[sn].end)+SHIFTS[next.type].start)<12)continue;
-    const m=getMonday(d);let wh=0,wwd=0;for(let i=0;i<7;i++){const wa=getAssign(addDays(m,i),emp.id);if(wa.type&&SHIFTS[wa.type]){wh+=8;wwd++}}
-    if(wwd+1>5)continue; // límite duro de libranza: quedaría con menos de 2 días libres esa semana
-    const con=getConsecutiveIfAssigned(d,emp.id),hd=getActiveDebts(emp.id).length>0; // con<=6 garantizado (>6 ya descartado)
-    // puntuación: reparte la carga (menos horas primero) y aleja del límite de días seguidos
-    let sc=wh;if(hd)sc+=150;if(con===6)sc+=130;else if(con===5)sc+=80;
-    c.push({employee:emp,weekHours:wh,weekWorkDays:wwd,consecutive:con,wouldExceed5days:false,hasDebt:hd,hasRestWarning:false,score:sc})
-  }c.sort((a,b)=>a.score-b.score);return c
-}
-function findSwapCandidates(d,sn){
-  const c=[],cov=getDayCoverage(d);for(const emp of employees){
-    const a=getAssign(d,emp.id);if(!a.type||!SHIFTS[a.type]||a.type===sn||a.isAbsence)continue;if(emp.restrictions.includes(sn))continue;
-    const cs=a.type;const tardeSh=['mid','jesus_sat','afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun'];const midSh=[];const cg=tardeSh.includes(cs)?'tarde':midSh.includes(cs)?'mid':'morning';const cm=COVERAGE_MIN[cg]||0;if(cov.counts[cg]<=cm)continue;
-    const v=validate(d,emp.id,sn);if(v.some(x=>x.type==='block'))continue;
-    c.push({employee:emp,currentShift:cs,hasRestWarning:v.some(x=>x.type==='error')})
-  }return c
-}
-
-// ===================== CHANGELOG =====================
-async function addLog(eid,date,from,to,reason){
-  const entry={ts:new Date().toISOString(),employee_id:eid,date,from_val:from,to_val:to,reason,user_name:currentUser?.display_name||''};
-  state.changelog.unshift(entry);
-  await db.from('changelog').insert(entry);
-}
+// El core avisa de los cambios de datos por este hook.
+onDataChanged = renderAll;
 
 // ===================== RENDER FUNCTIONS =====================
 let activeDropdown=null;let activeDropdownCell=null;
@@ -535,7 +279,7 @@ async function onCellClick(e,ds,eid){
       const absName=ABSENCES[curAssign.type]?.name||curAssign.type;
       if(confirm(`${employees.find(x=>x.id===eid).name} tiene "${absName}" el ${fmtDate(d)}.\n\n¿Revocar y restaurar turno de rotación?`)){
         delete state.assignments[aKey(d,eid)];
-        await db.from('assignments').delete().eq('date',fmtDate(d)).eq('employee_id',eid);
+        await dbWrite(db.from('assignments').delete().eq('date',fmtDate(d)).eq('employee_id',eid), 'borrar el turno');
         await addLog(eid,fmtDate(d),curAssign.type,'rotation','Ausencia revocada desde cuadrante');
         renderAll();showToast('Ausencia revocada ✓','success');
       }
@@ -742,11 +486,14 @@ async function freeFromDebt(dateStr,eid,debtId){
   state.assignments[aKey(d,eid)]={type:'free',modified:true,reason:'Compensación deuda'};
   await dbSaveAssignment(d,eid,'free','Compensación deuda de día');
   await addLog(eid,dateStr,prev.type,'free','Día libre por compensación de deuda');
-  // Mark debt as resolved and dismissed
+  // El find va ANTES del filter. Al reves, la deuda ya no esta en el array
+  // cuando se busca, debt sale undefined y el update a day_debts no llegaba a
+  // ejecutarse nunca: la deuda desaparecia de la pantalla pero seguia sin
+  // resolver en la base de datos, y volvia a salir al recargar.
+  const debt=state.dayDebts.find(x=>x.id===debtId);
   state.dismissedDebts.add(debtId);
   state.dayDebts=state.dayDebts.filter(x=>x.id!==debtId);
-  const debt=state.dayDebts.find(x=>x.id===debtId);
-  if(debt&&!debt.auto)await db.from('day_debts').update({resolved:true,resolved_date:dateStr}).eq('id',debtId);
+  if(debt&&!debt.auto)await dbWrite(db.from('day_debts').update({resolved:true,resolved_date:dateStr}).eq('id',debtId), 'actualizar la deuda');
   renderAll();showToast(`✅ ${employees.find(e=>e.id===eid).name} libre el ${dateStr} — deuda compensada`,'success');
 }
 
@@ -763,10 +510,13 @@ function renderSidebarCoverage(){
 function renderCoveragePanel(){const dates=weekDates(state.currentWeekStart);let html='';for(let i=0;i<7;i++){const d=dates[i];if(isClosed(d))continue;const{counts,names}=getDayCoverage(d);const covG=[{label:'Mañana',c:counts.morning,mn:COVERAGE_MIN.morning,color:'var(--morning)',ppl:names.morning},{label:'Tarde + Cierre',c:counts.tarde,mn:COVERAGE_MIN.tarde,color:'var(--afternoon)',ppl:names.tarde}];html+=`<div style="margin-bottom:20px;background:var(--bg2);border-radius:8px;padding:16px"><h3 style="font-size:14px;font-weight:600;margin-bottom:12px">${DAYS[i]} ${fmtShort(d)}</h3><div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px">`;for(const g of covG){const col=g.mn===0?'var(--text2)':(g.c>g.mn?'var(--success)':(g.c===g.mn?'var(--warning)':'var(--danger)'));html+=`<div style="background:var(--bg3);border-radius:6px;padding:10px;text-align:center;border-left:3px solid ${g.color}"><div style="font-size:11px;color:var(--text2);font-weight:600">${g.label}</div><div style="font-size:24px;font-weight:700;color:${col};margin:4px 0">${g.c}</div><div style="font-size:10px;color:var(--text3)">Mín: ${g.mn}</div><div style="font-size:10px;color:var(--text2);margin-top:4px">${g.ppl.join(', ')||'—'}</div></div>`}html+='</div></div>'}document.getElementById('coverageDetail').innerHTML=html}
 
 // ===================== TASK DISTRIBUTION =====================
+// Los ids coinciden con lo que devuelve bandOf(); qué turno cae en cada banda
+// lo resuelve bandOf a partir de las horas, no una lista fija (los c_* no
+// estaban en ninguna lista y quedaban fuera de la Distribución).
 const TASK_BANDS=[
-  {id:'morning',label:'Mañana (08-16)',color:'var(--morning)',shifts:['morning']},
-  {id:'mid',label:'Medio (12-20)',color:'var(--mid)',shifts:['mid','jesus_sat']},
-  {id:'tarde',label:'Tarde+Cierre (15-00)',color:'var(--afternoon)',shifts:['afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun']}
+  {id:'morning',label:'Mañana (08-16)',color:'var(--morning)'},
+  {id:'mid',label:'Medio (12-20)',color:'var(--mid)'},
+  {id:'tarde',label:'Tarde+Cierre (15-00)',color:'var(--afternoon)'}
 ];
 
 function getTaskAssign(ds,eid){return state.taskAssigns[ds+'_'+eid]||'telefono'}
@@ -776,14 +526,13 @@ function setTaskAssign(ds,eid,task){
   dbSaveTaskAssign(ds,eid,task);
 }
 async function dbSaveTaskAssign(ds,eid,task){
-  try{await db.from('task_assignments').upsert({date:ds,employee_id:eid,task_type:task},{onConflict:'date,employee_id'})}catch(e){}
+  await dbWrite(db.from('task_assignments').upsert({date:ds,employee_id:eid,task_type:task},{onConflict:'date,employee_id'}), 'guardar la distribucion');
 }
 
 function getEmpBand(d,eid){
   const a=getAssign(d,eid);
   if(!a.type||!SHIFTS[a.type])return null;
-  for(const b of TASK_BANDS)if(b.shifts.includes(a.type))return b.id;
-  return null;
+  return bandOf(a.type);
 }
 
 let _taskStatsCache=null;let _taskStatsCacheKey='';
@@ -1097,7 +846,7 @@ function autoAssignMedios(mode){
 function exportTasksExcel(){
   const refDate=addDays(state.currentWeekStart,3);
   const year=refDate.getFullYear(),month=refDate.getMonth();
-  const monthNames=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const monthNames=MONTHS;
   const dayNames=['','','Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
   
   const wb=XLSX.utils.book_new();
@@ -1220,29 +969,11 @@ function clearWeekTasks(){
 }
 
 // ===================== ADMIN NÓMINA =====================
-const NIGHT_HOURS={morning:0,mid:0,afternoon:1,closing:2,afternoon_14_22:0,jesus_fri:2,jesus_sat:0,jesus_sun:2};
-
-function getMonthNightFestive(empId,year,month){
-  const daysInMonth=new Date(year,month+1,0).getDate();
-  const nights=[],festives=[];
-  for(let day=1;day<=daysInMonth;day++){
-    const d=new Date(year,month,day,12);
-    const ds=fmtDate(d);
-    const a=getAssign(d,empId);
-    const t=a.type;
-    if(!t||!SHIFTS[t])continue;
-    const nh=NIGHT_HOURS[t]||0;
-    if(nh>0)nights.push({date:ds,shift:SHIFTS[t].time,hours:nh});
-    const hol=isHoliday(d);
-    if(hol)festives.push({date:ds,shift:SHIFTS[t].time,hours:getShiftHours(t),holiday:hol});
-  }
-  return{nights,festives};
-}
 
 let adminNominaMonth=new Date().getMonth(),adminNominaYear=2026;
 
 function renderAdminNomina(){
-  const monthNames=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const monthNames=MONTHS;
   const monthKey=`${adminNominaYear}-${String(adminNominaMonth+1).padStart(2,'0')}`;
   
   let h=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
@@ -1272,6 +1003,7 @@ function renderAdminNomina(){
   const empData=[];
   
   for(const emp of employees){
+    if(!cobraNocturnas(emp.id))continue;   // sin nocturnidad por contrato: no se lista
     const data=getMonthNightFestive(emp.id,adminNominaYear,adminNominaMonth);
     
     // Check manual entries
@@ -1383,7 +1115,7 @@ async function approveNomina(empId,monthKey){
   if(!confirm(`¿Aprobar las horas nocturnas y festivas de ${emp.name} para ${monthKey}?`))return;
   const entry={id:crypto.randomUUID(),employee_id:empId,date:monthKey+'-01',type:'approval',shift_time:'',hours:0,auto_calculated:false,validated:true,validated_at:new Date().toISOString(),month:monthKey,holiday:''};
   state.nominaEntries.push(entry);
-  try{await db.from('night_festive_entries').insert(entry)}catch(e){}
+  await dbWrite(db.from('night_festive_entries').insert(entry), 'guardar la nomina');
   renderAdminNomina();
   showToast(`✅ ${emp.name} aprobado para ${monthKey}`,'success');
 }
@@ -1396,14 +1128,14 @@ async function bulkApproveNomina(monthKey){
   for(const ed of pending){
     const entry={id:crypto.randomUUID(),employee_id:ed.emp.id,date:monthKey+'-01',type:'approval',shift_time:'',hours:0,auto_calculated:false,validated:true,validated_at:new Date().toISOString(),month:monthKey,holiday:''};
     state.nominaEntries.push(entry);
-    try{await db.from('night_festive_entries').insert(entry)}catch(e){}
+    await dbWrite(db.from('night_festive_entries').insert(entry), 'guardar la nomina');
   }
   renderAdminNomina();
   showToast(`✅ ${pending.length} empleados aprobados`,'success');
 }
 
 function exportAdminNomina(monthKey){
-  const monthNames=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const monthNames=MONTHS;
   const mo=parseInt(monthKey.split('-')[1])-1;
   const yr=parseInt(monthKey.split('-')[0]);
   const wb=XLSX.utils.book_new();
@@ -1421,6 +1153,7 @@ function exportAdminNomina(monthKey){
   rows.push([]);
   
   for(const emp of employees){
+    if(!cobraNocturnas(emp.id))continue;   // sin nocturnidad por contrato: no se lista
     const data=getMonthNightFestive(emp.id,yr,mo);
     if(data.nights.length===0&&data.festives.length===0)continue;
     
@@ -1535,9 +1268,7 @@ function _doRenderMetrics(container,sd,ed,empFilter){
   
   const filteredEmps=empFilter==='all'?employees:employees.filter(e=>e.id===empFilter);
   
-  const tardeSh=['afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun'];
-  const midSh=['mid','jesus_sat'];
-  const months=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+  const months=MONTHS_SHORT;
   
   // Gather per-employee stats for selected range
   const empStats=[];
@@ -1552,9 +1283,10 @@ function _doRenderMetrics(container,sd,ed,empFilter){
         if(a.type&&SHIFTS[a.type]){
           const h=getShiftHours(a.type);
           totalHours+=h;workDays++;monthlyH[d.getMonth()]+=h;
-          if(a.type==='morning')mornings++;
-          else if(tardeSh.includes(a.type))tardes++;
-          else if(midSh.includes(a.type))mids++;
+          const b=bandOf(a.type);
+          if(b==='morning')mornings++;
+          else if(b==='mid')mids++;
+          else tardes++;
         } else if(a.type==='vacation')vacDays++;
         else if(a.type==='sick')sickDays++;
         else if(a.type==='paternity')patDays++;
@@ -1572,7 +1304,7 @@ function _doRenderMetrics(container,sd,ed,empFilter){
   while(dc<=dEnd){
     if(!isClosed(dc)){
       let mc=0,tc=0;
-      for(const emp of employees){const a=getAssign(dc,emp.id);if(a.type&&SHIFTS[a.type]){if(SHIFTS[a.type].start<12)mc++;else tc++}}
+      for(const emp of employees){const a=getAssign(dc,emp.id);if(a.type&&SHIFTS[a.type]){const b=bandOf(a.type);if(b==='morning')mc++;else if(b==='tarde')tc++}}
       if(mc<3)monthGaps[dc.getMonth()]++;
       if(tc<3)monthGaps[dc.getMonth()]++;
     }
@@ -1779,16 +1511,16 @@ async function saveAbsence(){const eid=document.getElementById('absEmp').value,t
   const absence={id:crypto.randomUUID(),employee_id:eid,type,start_date:sd,end_date:ed||null,status:'approved',notes,created_by:currentUser?.display_name||'',created_at:new Date().toISOString()};
   state.absences.push(absence);
   const end=ed?new Date(ed+'T12:00:00'):addDays(new Date(sd+'T12:00:00'),30);let d=new Date(sd+'T12:00:00');
-  while(d<=end){delete state.assignments[aKey(d,eid)];await db.from('assignments').delete().eq('date',fmtDate(d)).eq('employee_id',eid);d=addDays(d,1)}
-  await db.from('absences').insert(absence);
+  while(d<=end){delete state.assignments[aKey(d,eid)];await dbWrite(db.from('assignments').delete().eq('date',fmtDate(d)).eq('employee_id',eid), 'borrar el turno');d=addDays(d,1)}
+  await dbWrite(db.from('absences').insert(absence), 'guardar la ausencia');
   await addLog(eid,sd+(ed?' → '+ed:' → ?'),'-',type,'Ausencia: '+(ABSENCES[type]?.name||type));
   closeModal();renderAll();showToast(`Ausencia registrada: ${employees.find(e=>e.id===eid).name}`,'success')}
 
-async function removeAbsence(id){if(!confirm('¿Eliminar ausencia?'))return;state.absences=state.absences.filter(a=>a.id!==id);await db.from('absences').delete().eq('id',id);renderAll();showToast('Ausencia eliminada','success')}
+async function removeAbsence(id){if(!confirm('¿Eliminar ausencia?'))return;state.absences=state.absences.filter(a=>a.id!==id);await dbWrite(db.from('absences').delete().eq('id',id), 'borrar la ausencia');renderAll();showToast('Ausencia eliminada','success')}
 // ===================== GESTIÓN DE PLANTILLA (ALTA / BAJA) =====================
 let _bajaCtx=null; // {name, effStr, gaps:[{date,shiftType,group,have,need}]}
 function _empGroupOf(t){return t==='morning'?'morning':'tarde'}
-function _parseD(s){const p=s.split('-');return new Date(+p[0],+p[1]-1,+p[2])}
+function _parseD(s){const p=s.split('-');return new Date(+p[0],+p[1]-1,+p[2],12)}   // 12:00 como el resto del código: inmune a cambios de hora
 
 function openAddEmployeeModal(){
   const so=Object.values(SHIFTS).map(s=>`<label style="display:inline-flex;align-items:center;gap:4px;margin:0 10px 4px 0;font-size:12px;text-transform:none;letter-spacing:0;font-weight:500;color:var(--text)"><input type="checkbox" class="newEmpR" value="${s.id}" style="width:auto"> No ${s.name}</label>`).join('');
@@ -1813,8 +1545,8 @@ async function saveNewEmployee(){
   const notes=document.getElementById('newEmpNotes').value.trim();
   const id=_slugId(name);
   const sort_order=Math.max(0,...employees.map(e=>e.sort_order||0))+1;
-  const{error}=await db.from('employees').insert({id,name,restrictions,preferences:[],notes,active:true,sort_order});
-  if(error){showToast('No se pudo guardar (¿permiso BD?): '+error.message,'error');return}
+  const ok=await dbWrite(db.from('employees').insert({id,name,restrictions,preferences:[],notes,active:true,sort_order}), 'dar de alta a '+name);
+  if(!ok)return;   // dbWrite ya ha avisado con el motivo
   employees.push({id,name,restrictions,preferences:[],notes,sort_order});
   renderAll();closeModal();showToast('Empleado añadido: '+name,'success');
 }
@@ -1836,9 +1568,9 @@ async function confirmBaja(eid){
   const worked=[];
   for(let d=new Date(eff);d<=end;d=addDays(d,1)){if(isClosed(d))continue;const a=getAssign(d,eid);if(a.type&&SHIFTS[a.type])worked.push({date:new Date(d),shiftType:a.type})}
   // 2) baja en BD + borrado de turnos futuros
-  const{error:uErr}=await db.from('employees').update({active:false}).eq('id',eid);
-  if(uErr){showToast('No se pudo dar de baja (¿permiso BD?): '+uErr.message,'error');return}
-  await db.from('assignments').delete().eq('employee_id',eid).gte('date',effStr);
+  const ok=await dbWrite(db.from('employees').update({active:false}).eq('id',eid), 'dar de baja a '+name);
+  if(!ok)return;   // dbWrite ya ha avisado con el motivo
+  await dbWrite(db.from('assignments').delete().eq('employee_id',eid).gte('date',effStr), 'borrar el turno');
   for(const k of Object.keys(state.assignments)){if(k.endsWith('_'+eid)&&k.slice(0,10)>=effStr)delete state.assignments[k]}
   employees=employees.filter(e=>e.id!==eid);
   renderAll();
@@ -1904,7 +1636,7 @@ function closeModal(){document.getElementById('modalContainer').innerHTML=''}
 // ===================== SWAP REQUESTS =====================
 function openSwapModal(){if(currentUser?.role==='viewer'){showToast('Sin permisos','error');return}
   const eo=employees.map(e=>`<option value="${e.id}">${e.name}</option>`).join('');
-  const shiftOpts=Object.entries(SHIFTS).filter(([k])=>!k.startsWith('jesus_')).map(([k,s])=>`<option value="${k}">${s.name} (${s.time})</option>`).join('');
+  const shiftOpts=selectableShifts().map(([k,s])=>`<option value="${k}">${s.name} (${s.time})</option>`).join('');
   document.getElementById('modalContainer').innerHTML=`<div class="modal-overlay" onclick="closeModal()"><div class="modal" onclick="event.stopPropagation()"><h3>🔄 Solicitud de Cambio</h3>
     <div class="modal-field"><label>Tipo de cambio</label><select id="swType" onchange="toggleSwapType()">
       <option value="day">Cambio de día — alguien cubre y genera deuda</option>
@@ -1952,7 +1684,6 @@ function loadShiftSwapCandidates(){
   if(reqShift===desiredShift){panel.innerHTML=`<div style="font-size:12px;color:var(--text3);padding:8px">${re.name} ya tiene ese turno</div>`;return}
   
   // Find employees who work the desired shift and could take the requester's shift
-  const tardeSh=['afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun'];
   const candidates=[];
   for(const emp of employees){
     if(emp.id===rid)continue;
@@ -1960,7 +1691,7 @@ function loadShiftSwapCandidates(){
     if(!ea.type||!SHIFTS[ea.type])continue;
     // This employee works a shift — could they swap?
     if(ea.type===desiredShift||
-       (tardeSh.includes(ea.type)&&tardeSh.includes(desiredShift))||
+       (bandOf(ea.type)===bandOf(desiredShift))||
        ea.type===desiredShift){
       // Check if the candidate can do the requester's old shift
       const alForCandidate=validate(d,emp.id,reqShift);
@@ -2060,7 +1791,7 @@ async function executeShiftSwap(ds,reqId,covId,reqShift,covShift){
   await addLog(reqId,ds,reqShift,covShift,`Intercambio turno con ${ce.name}. ${reason}`);
   await addLog(covId,ds,covShift,reqShift,`Intercambio turno con ${re.name}. ${reason}`);
   const sw={id:crypto.randomUUID(),requester_id:reqId,cover_id:covId,date:ds,requester_shift:reqShift,swap_type:'shift',new_shift:covShift,status:'approved',reason,created_at:new Date().toISOString(),resolved_at:new Date().toISOString(),return_date:null,return_resolved:true};
-  state.swapRequests.push(sw);await db.from('swap_requests').insert(sw);
+  state.swapRequests.push(sw);await dbWrite(db.from('swap_requests').insert(sw), 'guardar la solicitud de cambio');
   closeModal();renderAll();showToast(`✅ Intercambio: ${re.name}(${SHIFTS[covShift].name}) ↔ ${ce.name}(${SHIFTS[reqShift].name})`,'success');
 }
 
@@ -2077,7 +1808,7 @@ async function executeShiftSwapFree(ds,reqId,freeId,reqOldShift,reqNewShift){
   await addLog(freeId,ds,'free',reqOldShift,`Cubre ${SHIFTS[reqOldShift].name} de ${re.name}. ${reason}`);
   checkAndCreateDebt(d,freeId);
   const sw={id:crypto.randomUUID(),requester_id:reqId,cover_id:freeId,date:ds,requester_shift:reqOldShift,swap_type:'shift',new_shift:reqNewShift,status:'approved',reason,created_at:new Date().toISOString(),resolved_at:new Date().toISOString(),return_date:null,return_resolved:true};
-  state.swapRequests.push(sw);await db.from('swap_requests').insert(sw);
+  state.swapRequests.push(sw);await dbWrite(db.from('swap_requests').insert(sw), 'guardar la solicitud de cambio');
   closeModal();renderAll();showToast(`✅ ${re.name}→${SHIFTS[reqNewShift].name}, ${fe.name}→${SHIFTS[reqOldShift].name}`,'success');
 }
 
@@ -2096,7 +1827,7 @@ async function saveSwapReq(status){
     await dbSaveAssignment(d,rid,ns,`Cambio turno solicitado`);
     await addLog(rid,ds,oldShift,ns,`Cambio turno: ${reason||'Solicitud empleado'}`);
     const sw={id:crypto.randomUUID(),requester_id:rid,cover_id:rid,date:ds,requester_shift:oldShift,swap_type:'shift',new_shift:ns,status:'approved',reason,created_at:new Date().toISOString(),resolved_at:new Date().toISOString(),return_date:null,return_resolved:true};
-    state.swapRequests.push(sw);await db.from('swap_requests').insert(sw);
+    state.swapRequests.push(sw);await dbWrite(db.from('swap_requests').insert(sw), 'guardar la solicitud de cambio');
     closeModal();renderAll();showToast(`✅ ${re.name}: ${SHIFTS[oldShift]?.name||'?'} → ${SHIFTS[ns].name}`,'success');
   } else {
     // Day swap: someone covers, debt generated
@@ -2105,7 +1836,7 @@ async function saveSwapReq(status){
     const ce=employees.find(e=>e.id===cid);
     const returnDate=document.getElementById('swReturn').value||null;
     const sw={id:crypto.randomUUID(),requester_id:rid,cover_id:cid,date:ds,requester_shift:ra.type,swap_type:'day',status,reason,created_at:new Date().toISOString(),resolved_at:status==='approved'?new Date().toISOString():null,return_date:returnDate,return_resolved:!!returnDate};
-    state.swapRequests.push(sw);await db.from('swap_requests').insert(sw);
+    state.swapRequests.push(sw);await dbWrite(db.from('swap_requests').insert(sw), 'guardar la solicitud de cambio');
     if(status==='approved'){
       state.assignments[aKey(d,rid)]={type:'swap',modified:true,reason:`Cambio con ${ce.name}`};await dbSaveAssignment(d,rid,'swap',`Cambio con ${ce.name}`);
       if(ra.type&&SHIFTS[ra.type]){state.assignments[aKey(d,cid)]={type:ra.type,modified:true,reason:`Cubre a ${re.name}`};await dbSaveAssignment(d,cid,ra.type,`Cubre a ${re.name}`);checkAndCreateDebt(d,cid)}
@@ -2129,13 +1860,17 @@ async function approveSwap(id){const sw=state.swapRequests.find(s=>s.id===id);if
   const d=new Date(sw.date+'T12:00:00'),re=employees.find(e=>e.id===sw.requester_id),ce=employees.find(e=>e.id===sw.cover_id),ra=getAssign(d,sw.requester_id);
   state.assignments[aKey(d,sw.requester_id)]={type:'swap',modified:true,reason:`Cambio con ${ce?.name||'?'}`};await dbSaveAssignment(d,sw.requester_id,'swap',`Cambio con ${ce?.name||'?'}`);
   if(sw.requester_shift&&SHIFTS[sw.requester_shift]){state.assignments[aKey(d,sw.cover_id)]={type:sw.requester_shift,modified:true,reason:`Cubre a ${re?.name||'?'}`};await dbSaveAssignment(d,sw.cover_id,sw.requester_shift,`Cubre a ${re?.name||'?'}`);checkAndCreateDebt(d,sw.cover_id)}
+<<<<<<< HEAD
   await db.from('swap_requests').update({status:'approved',resolved_at:sw.resolved_at}).eq('id',id);
+=======
+  await dbWrite(db.from('swap_requests').update({status:'approved',resolved_at:sw.resolved_at}).eq('id',id), 'actualizar la solicitud de cambio');
+>>>>>>> produccion
   await addLog(sw.requester_id,sw.date,'pending','approved',`Cambio aprobado: ${re?.name||'?'}↔${ce?.name||'?'}`);
   renderAll();showToast(`✅ Aprobado: ${re?.name||'?'} ↔ ${ce?.name||'?'}`,'success')}
 
-async function rejectSwap(id){if(!confirm('¿Rechazar?'))return;const sw=state.swapRequests.find(s=>s.id===id);if(!sw)return;sw.status='rejected';sw.resolved_at=new Date().toISOString();await db.from('swap_requests').update({status:'rejected',resolved_at:sw.resolved_at}).eq('id',id);renderAll();showToast('Rechazado','success')}
+async function rejectSwap(id){if(!confirm('¿Rechazar?'))return;const sw=state.swapRequests.find(s=>s.id===id);if(!sw)return;sw.status='rejected';sw.resolved_at=new Date().toISOString();await dbWrite(db.from('swap_requests').update({status:'rejected',resolved_at:sw.resolved_at}).eq('id',id), 'actualizar la solicitud de cambio');renderAll();showToast('Rechazado','success')}
 
-async function markSwapReturned(id){const sw=state.swapRequests.find(s=>s.id===id);if(!sw)return;sw.return_resolved=true;sw.return_date=fmtDate(new Date());await db.from('swap_requests').update({return_resolved:true,return_date:sw.return_date}).eq('id',id);renderAll();showToast('Devolución registrada ✓','success')}
+async function markSwapReturned(id){const sw=state.swapRequests.find(s=>s.id===id);if(!sw)return;sw.return_resolved=true;sw.return_date=fmtDate(new Date());await dbWrite(db.from('swap_requests').update({return_resolved:true,return_date:sw.return_date}).eq('id',id), 'actualizar la solicitud de cambio');renderAll();showToast('Devolución registrada ✓','success')}
 
 function renderSwaps(){
   const stats={};for(const e of employees)stats[e.id]={req:state.swapRequests.filter(s=>s.requester_id===e.id).length,reqY:getSwapCountThisYear(e.id),cov:state.swapRequests.filter(s=>s.cover_id===e.id&&s.status==='approved').length,pend:state.swapRequests.filter(s=>s.requester_id===e.id&&s.status==='approved'&&!s.return_resolved).length};
@@ -2438,7 +2173,7 @@ function generateScheduleExcel(){
   
   const start=new Date(sd+'T12:00:00'),end=new Date(ed+'T12:00:00');
   const wb=XLSX.utils.book_new();
-  const monthNames=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const monthNames=MONTHS;
   
   // Styles
   const hdrStyle={font:{bold:true,sz:11,color:{rgb:'FFFFFF'}},fill:{fgColor:{rgb:'2D3748'}},alignment:{horizontal:'center',vertical:'center',wrapText:true}};
@@ -2569,7 +2304,7 @@ function renderMonthly(){
   // Determine month from current week start
   const refDate=addDays(state.currentWeekStart,3); // mid-week to get correct month
   const year=refDate.getFullYear(),month=refDate.getMonth();
-  const monthNames=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const monthNames=MONTHS;
   const dayAbbr=['L','M','X','J','V','S','D'];
   const daysInMonth=new Date(year,month+1,0).getDate();
   const todayStr=fmtDate(new Date());
@@ -2582,8 +2317,6 @@ function renderMonthly(){
   const dates=[];
   for(let i=1;i<=daysInMonth;i++) dates.push(new Date(year,month,i,12));
   
-  const tardeSh=['afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun'];
-  const midSh=['mid','jesus_sat'];
   const ABBR={morning:'M',mid:'Me',afternoon:'T',closing:'C',afternoon_14_22:'T*',jesus_fri:'V',jesus_sat:'S',jesus_sun:'D'};
   
   const filteredEmps=filterEmp?employees.filter(e=>e.id===filterEmp):employees;
@@ -2617,10 +2350,11 @@ function renderMonthly(){
       else if(t==='permission'){cls='m-absent';txt='Pe';}
       else if(t==='swap'){cls='m-absent';txt='↔';}
       else if(SHIFTS[t]){
-        if(t==='morning')cls='m-morning';
-        else if(midSh.includes(t))cls='m-mid';
-        else if(tardeSh.includes(t))cls='m-afternoon';
-        txt=ABBR[t]||t[0].toUpperCase();
+        const b=bandOf(t);
+        if(b==='morning')cls='m-morning';
+        else if(b==='mid')cls='m-mid';
+        else cls='m-afternoon';
+        txt=ABBR[t]||SHIFTS[t].abbr||t[0].toUpperCase();
       }
       
       h+=`<td><div class="month-cell ${cls}" title="${emp.name} ${ds}: ${SHIFTS[t]?.name||ABSENCES[t]?.name||t||'Libre'}" onclick="onMonthCellClick('${ds}','${emp.id}')">${txt}</div></td>`;
@@ -2636,8 +2370,9 @@ function renderMonthly(){
     for(const emp of employees){
       const a=getAssign(d,emp.id);
       if(a.type&&SHIFTS[a.type]){
-        if(SHIFTS[a.type].start<12)mc++;
-        else tc++;
+        const b=bandOf(a.type);
+        if(b==='morning')mc++;
+        else if(b==='tarde')tc++;
       }
     }
     const mOk=mc>=3,tOk=tc>=3;
@@ -2734,7 +2469,7 @@ async function executeReset(){
     for(const e of targetEmps){
       const k=aKey(d,e.id);
       if(state.assignments[k]){delete state.assignments[k];count++}
-      await db.from('assignments').delete().eq('date',fmtDate(d)).eq('employee_id',e.id);
+      await dbWrite(db.from('assignments').delete().eq('date',fmtDate(d)).eq('employee_id',e.id), 'borrar el turno');
     }
     d=addDays(d,1);
   }
@@ -2753,27 +2488,14 @@ async function executeReset(){
   closeModal();renderAll();showToast(`⟳ Rotación restaurada: ${count} cambios eliminados`,'success');
 }
 
-// ===================== SUPABASE DB FUNCTIONS =====================
-function showSaving(){document.getElementById('savingIndicator').classList.add('show');setTimeout(()=>document.getElementById('savingIndicator').classList.remove('show'),1500)}
-async function dbSaveAssignment(d,eid,type,reason){showSaving();await db.from('assignments').upsert({date:fmtDate(d),employee_id:eid,type,reason,modified_by:currentUser?.display_name||''})}
-async function dbSaveDebt(debt){showSaving();await db.from('day_debts').insert(debt)}
 
 async function loadFromDB(){
-  const defaults=[...employees];
-  const{data:emps}=await db.from('employees').select('*').order('sort_order');
-  if(emps&&emps.length){
-    const tableIds=new Set(emps.map(e=>e.id));
-    const dbEmps=emps.filter(e=>e.active!==false).map(e=>({id:e.id,name:e.name,restrictions:e.restrictions||[],preferences:e.preferences||[],notes:e.notes||'',sort_order:e.sort_order}));
-    // Tabla = fuente de verdad: de sac_config solo añadimos los que NO existen en la tabla (red de seguridad)
-    for(const de of defaults){if(!tableIds.has(de.id))dbEmps.push(de)}
-    employees=dbEmps;
-  }
-  let assigns=[];{let _f=0;const _st=1000;for(;;){const{data:_b,error:_e}=await db.from('assignments').select('*').order('date').range(_f,_f+_st-1);if(_e||!_b||!_b.length)break;assigns=assigns.concat(_b);if(_b.length<_st)break;_f+=_st;}}
-  state.assignments={};if(assigns)for(const a of assigns)state.assignments[a.date+'_'+a.employee_id]={type:a.type,modified:true,reason:a.reason||''};
+  const assigns=await dbSelectAll('assignments');
+  state.assignments={};for(const a of assigns)state.assignments[a.date+'_'+a.employee_id]={type:a.type,modified:true,reason:a.reason||''};
   const{data:abs}=await db.from('absences').select('*').eq('status','approved');state.absences=abs||[];
   const{data:swaps}=await db.from('swap_requests').select('*').order('created_at',{ascending:false});state.swapRequests=swaps||[];
-  try{let tasks=[];{let _f=0;const _st=1000;for(;;){const{data:_b,error:_e}=await db.from('task_assignments').select('*').order('date').range(_f,_f+_st-1);if(_e||!_b||!_b.length)break;tasks=tasks.concat(_b);if(_b.length<_st)break;_f+=_st;}}for(const t of tasks)state.taskAssigns[t.date+'_'+t.employee_id]=t.task_type}catch(e){}
-  try{const{data:nf}=await db.from('night_festive_entries').select('*');state.nominaEntries=nf||[]}catch(e){state.nominaEntries=[]}
+  const tasks=await dbSelectAll('task_assignments');for(const t of tasks)state.taskAssigns[t.date+'_'+t.employee_id]=t.task_type;
+  try{const{data:nf}=await db.from('night_festive_entries').select('*');state.nominaEntries=nf||[]}catch(e){state.nominaEntries=[];console.error('No se pudo leer night_festive_entries:',e)}
   const{data:debts}=await db.from('day_debts').select('*');state.dayDebts=debts||[];
   const{data:logs}=await db.from('changelog').select('*').order('ts',{ascending:false}).limit(200);state.changelog=logs||[];
 }
@@ -2786,6 +2508,7 @@ async function doLogin(){
   currentUser=data[0];document.getElementById('loginScreen').style.display='none';document.getElementById('app').classList.add('visible');
   document.getElementById('userGreeting').textContent=currentUser.display_name;document.getElementById('userRole').textContent=currentUser.role==='admin'?'Administradora':currentUser.role==='supervisor'?'Supervisor':'Consulta';
   await loadConfig();
+  await loadEmployees();
   await loadFromDB();
   const sel=document.getElementById('filterEmployee');sel.innerHTML='<option value="">Todos los empleados</option>';for(const e of employees){const o=document.createElement('option');o.value=e.id;o.textContent=e.name;sel.appendChild(o)}
   renderAll();
@@ -2798,20 +2521,18 @@ document.getElementById('loginUser').addEventListener('keydown',e=>{if(e.key==='
 
 function doLogout(){currentUser=null;document.getElementById('app').classList.remove('visible');document.getElementById('loginScreen').style.display='flex';document.getElementById('loginUser').value='';document.getElementById('loginPass').value='';document.getElementById('loginError').textContent=''}
 
-function showToast(msg,type='success'){const t=document.getElementById('toast');t.textContent=msg;t.className='toast '+type+' show';setTimeout(()=>t.classList.remove('show'),3500)}
 // ===================== NOTIFICATIONS =====================
 function generateNotifications(){
   const notifs=[];
   const today=new Date();today.setHours(12,0,0,0);
   const todayStr=fmtDate(today);
-  const tardeSh=['afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun'];
   
   // 1. Coverage gaps next 14 days
   let gapCount=0;const gapDays=[];
   for(let i=0;i<14;i++){
     const d=addDays(today,i);if(isClosed(d))continue;
     let mc=0,tc=0;
-    for(const emp of employees){const a=getAssign(d,emp.id);if(a.type&&SHIFTS[a.type]){if(SHIFTS[a.type].start<12)mc++;else tc++}}
+    for(const emp of employees){const a=getAssign(d,emp.id);if(a.type&&SHIFTS[a.type]){const b=bandOf(a.type);if(b==='morning')mc++;else if(b==='tarde')tc++}}
     if(mc<3||tc<3){gapCount++;gapDays.push({date:fmtDate(d),day:DAYS[(d.getDay()+6)%7],m:mc,t:tc})}
   }
   if(gapCount)notifs.push({type:'error',icon:'🔴',title:`${gapCount} gap${gapCount>1?'s':''} de cobertura`,detail:gapDays.slice(0,3).map(g=>`${g.day} ${g.date.slice(5)}: M${g.m}/3 T${g.t}/3`).join(' · ')+(gapDays.length>3?` +${gapDays.length-3} más`:''),action:'schedule',priority:1});
@@ -3000,7 +2721,7 @@ async function approveSwapFromNotif(id){
 async function rejectSwapFromNotif(id){
   const sw=state.swapRequests.find(s=>s.id===id);if(!sw)return;
   sw.status='rejected';sw.resolved_at=new Date().toISOString();
-  await db.from('swap_requests').update({status:'rejected',resolved_at:sw.resolved_at}).eq('id',id);
+  await dbWrite(db.from('swap_requests').update({status:'rejected',resolved_at:sw.resolved_at}).eq('id',id), 'actualizar la solicitud de cambio');
   renderNotifPanel();
   updateNotifBadge();
   renderAll();
@@ -3382,7 +3103,7 @@ function renderPlanStep6(){
     
     // Monthly coverage preview
     h+=`<div class="card-title">Vista mensual</div>`;
-    const months=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+    const months=MONTHS_SHORT;
     for(let mo=0;mo<12;mo++){
       const dim=new Date(plan.year,mo+1,0).getDate();
       let gapsMo=0;
@@ -3446,11 +3167,10 @@ function generatePlan(){
       schedule[ds+'_'+emp.id]=shift;totalDays++;
       
       // Count coverage
-      const tardeSh=['afternoon','closing','afternoon_14_22','jesus_fri','jesus_sun'];
-      const midSh=['mid','jesus_sat'];
-      if(shift==='morning')mCount++;
-      else if(midSh.includes(shift)){mCount++;tCount++}// mid overlaps both
-      else if(tardeSh.includes(shift))tCount++;
+      const b=bandOf(shift);
+      if(b==='morning')mCount++;
+      else if(b==='tarde')tCount++;
+      // el Medio es banda propia: no suma ni a mañana ni a tarde
     }
     
     const gapM=mCount<plan.params.covMin.morning;
@@ -3481,7 +3201,7 @@ function exportPlanExcel(){
   if(!plan.generated)return;
   const g=plan.generated;
   const y=plan.year;
-  const months=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+  const months=MONTHS;
   const included=plan.employees.filter(e=>e.included);
   const wb=XLSX.utils.book_new();
   
