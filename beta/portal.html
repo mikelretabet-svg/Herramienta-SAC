@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Mi Horario — SAC</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://*.supabase.co; img-src 'self' data: blob:;">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
@@ -22,7 +23,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 .login-card input:focus{border-color:var(--accent)}
 .login-btn{width:100%;padding:12px;background:var(--accent);color:#fff;border:none;border-radius:8px;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit}
 .login-btn:hover{background:var(--accent2)}
-.login-error{color:var(--danger);font-size:12px;text-align:center;margin-top:8px;min-height:18px}
+.login-error{color:var(--danger);font-size:12px;text-align:center;margin-top:8px;min-height:18px}.login-comprobando{text-align:center;font-size:13px;color:var(--text3);padding:14px 0}
 
 #app{display:none}
 .app-header{background:var(--bg2);border-bottom:1px solid var(--border);padding:12px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:50}
@@ -102,10 +103,13 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
   <div class="login-card">
     <h1>Mi Horario</h1>
     <div class="sub">Portal del trabajador SAC</div>
-    <input type="text" id="loginUser" placeholder="Usuario" autocomplete="username">
-    <input type="password" id="loginPass" placeholder="Contraseña" autocomplete="current-password">
-    <button class="login-btn" onclick="doLogin()">Acceder</button>
-    <div class="login-error" id="loginError"></div>
+    <div class="login-comprobando" id="loginComprobando">Comprobando sesión…</div>
+    <div id="loginForm" style="display:none">
+      <input type="text" id="loginUser" placeholder="Usuario" autocomplete="username">
+      <input type="password" id="loginPass" placeholder="Contraseña" autocomplete="current-password">
+      <button class="login-btn" onclick="doLogin()">Acceder</button>
+      <div class="login-error" id="loginError"></div>
+    </div>
   </div>
 </div>
 
@@ -193,10 +197,10 @@ function pantallaSinEmpleado(p){
     <h1>Mi Horario</h1>
     <div class="sub">Hola, ${esc(p.display_name)}</div>
     <p style="font-size:13px;color:var(--text2);line-height:1.6;margin:16px 0">
-      Tu usuario no tiene ficha de empleado, asi que aqui no hay horario que
-      mostrarte. Si buscabas el cuadrante del equipo, esta en el panel de gestion.
+      Tu usuario no tiene ficha de empleado, así que aquí no hay horario que
+      mostrarte. Si buscabas el cuadrante del equipo, está en el panel de gestión.
     </p>
-    <a class="login-btn" href="index.html" style="display:block;text-align:center;text-decoration:none">Ir al panel de gestion</a>
+    <a class="login-btn" href="index.html" style="display:block;text-align:center;text-decoration:none">Ir al panel de gestión</a>
     <button class="btn" style="width:100%;margin-top:8px" onclick="doLogout()">Salir</button>
   </div>`;
 }
@@ -223,11 +227,27 @@ async function arrancarPortal(p){
 document.getElementById('loginPass').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin() });
 document.getElementById('loginUser').addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('loginPass').focus() });
 
+// Al cargar no se sabe todavía si hay sesión, y preguntar tarda unos segundos.
+// Hasta entonces se enseña "Comprobando sesión…" en vez del formulario: si no,
+// parece que pide contraseña a quien ya está dentro.
+function mostrarLogin(mensaje){
+  const c = document.getElementById('loginComprobando'); if (c) c.style.display = 'none';
+  const f = document.getElementById('loginForm'); if (f) f.style.display = '';
+  if (mensaje) document.getElementById('loginError').textContent = mensaje;
+  const u = document.getElementById('loginUser'); if (u) u.focus();
+}
+
 // Sesion de una visita anterior. Si caducó por inactividad, sesionGuardada()
 // ya ha cerrado sesion y devuelve null.
 (async () => {
-  const p = await sesionGuardada();
-  if (p) await arrancarPortal(p);
+  try {
+    const p = await sesionGuardada();
+    if (p) { await arrancarPortal(p); return }
+    mostrarLogin();
+  } catch (e) {
+    console.error('arranque:', e);
+    mostrarLogin('No se ha podido conectar. Comprueba la conexión y vuelve a intentarlo.');
+  }
 })();
 
 db.auth.onAuthStateChange((evento) => {
@@ -266,9 +286,10 @@ async function loadFromDB(){
   // No disponibilidad del RESTO del equipo, SIN tipo ni notas. Es lo que
   // permite seguir pintando la pestaña Equipo sin enseñar a nadie la baja
   // medica de un compañero. Se pide el año entero de una vez: son unas pocas
-  // decenas de filas y asi navegar semanas no dispara consultas.
+  // decenas de filas y asi navegar semanas no dispara consultas. Desde INT-01 se piden
+  // el año anterior, el actual y el siguiente, para navegar a través del cambio de año.
   state.noDisponible={};
-  const{data:nd,error:eNd}=await db.rpc('equipo_no_disponible',{desde:'2026-01-01',hasta:'2026-12-31'});
+  const{data:nd,error:eNd}=await db.rpc('equipo_no_disponible',{desde:(new Date().getFullYear()-1)+'-01-01',hasta:(new Date().getFullYear()+1)+'-12-31'});
   if(eNd)console.error('equipo_no_disponible:',eNd.message);
   for(const r of nd||[]){
     (state.noDisponible[r.employee_id]=state.noDisponible[r.employee_id]||[]).push([r.start_date,r.end_date]);
@@ -322,7 +343,7 @@ function renderHome(){
   const ann=getAnnualStats(currentEmpId);
   const today=new Date();today.setHours(12,0,0,0);
   const dayOfYear=Math.floor((today-new Date(today.getFullYear(),0,1))/86400000);
-  const propTarget=Math.round(ANNUAL_HOURS*dayOfYear/365);
+  const propTarget=Math.round(ann.target*dayOfYear/365);
   const hoursDiff=ann.totalHours-propTarget;
   const hourCol=hoursDiff>50?'var(--warning)':hoursDiff<-50?'var(--danger)':'var(--success)';
 
@@ -461,7 +482,7 @@ function renderHome(){
   h+=`<div class="card"><div class="card-title">📊 Mis horas</div>
     <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
       <span>Horas trabajadas</span>
-      <span style="font-weight:700;color:${hourCol}">${ann.totalHours}h / ${ANNUAL_HOURS}h</span>
+      <span style="font-weight:700;color:${hourCol}">${ann.totalHours}h / ${ann.target}h</span>
     </div>
     <div class="progress-bar"><div class="progress-fill" style="width:${Math.min(ann.hoursPct,100)}%;background:${hourCol}"></div></div>
     <div style="font-size:11px;color:var(--text3);margin-top:4px">${hoursDiff>=0?'+':''}${hoursDiff}h vs objetivo proporcional (${propTarget}h)</div>
@@ -481,7 +502,7 @@ function renderHome(){
 
   // Shift distribution
   const shifts={morning:0,mid:0,afternoon:0,closing:0};
-  let d2=new Date('2026-01-01T12:00:00');
+  let d2=new Date(today.getFullYear(),0,1,12);
   while(d2<=today){
     const a=getAssign(d2,currentEmpId);
     if(a.type==='morning')shifts.morning++;
@@ -543,7 +564,7 @@ function renderWeekRows(dates,today){
 }
 
 // ===================== CALENDAR =====================
-let calMonth=new Date().getMonth(),calYear=2026;
+let calMonth=new Date().getMonth(),calYear=new Date().getFullYear();
 function renderCalendar(){
   const daysInMonth=new Date(calYear,calMonth+1,0).getDate();
   const firstDow=(new Date(calYear,calMonth,1).getDay()+6)%7;
@@ -609,12 +630,12 @@ function renderCalendar(){
   // ANNUAL HEATMAP
   const monthNamesShort=MONTHS_SHORT;
   
-  h+=`<div class="card" style="margin-top:12px"><div class="card-title">📅 Mi año 2026</div>
+  h+=`<div class="card" style="margin-top:12px"><div class="card-title">📅 Mi año ${calYear}</div>
     <div style="overflow-x:auto"><div style="display:flex;gap:3px;min-width:700px">`;
   
   for(let mo=0;mo<12;mo++){
-    const dim=new Date(2026,mo+1,0).getDate();
-    const fd=(new Date(2026,mo,1).getDay()+6)%7;
+    const dim=new Date(calYear,mo+1,0).getDate();
+    const fd=(new Date(calYear,mo,1).getDay()+6)%7;
     
     h+=`<div style="flex:1;min-width:52px"><div style="text-align:center;font-size:9px;font-weight:700;color:var(--text3);margin-bottom:3px">${monthNamesShort[mo]}</div>`;
     h+=`<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:1px">`;
@@ -622,7 +643,7 @@ function renderCalendar(){
     for(let i=0;i<fd;i++)h+=`<div style="width:7px;height:7px"></div>`;
     
     for(let day=1;day<=dim;day++){
-      const d=new Date(2026,mo,day,12);
+      const d=new Date(calYear,mo,day,12);
       const a=getAssign(d,currentEmpId);
       const t=a.type;
       const hol2=isHoliday(d);
@@ -742,7 +763,7 @@ function mergeWithManual(autoEntries,manualEntries,type,month){
   return Array.from(merged.values()).sort((a,b)=>a.date.localeCompare(b.date));
 }
 
-let nominaMonth=new Date().getMonth(),nominaYear=2026;
+let nominaMonth=new Date().getMonth(),nominaYear=new Date().getFullYear();
 
 function renderNomina(){
   if(!cobraNocturnas(currentEmpId)){document.getElementById('panel-nomina').innerHTML='';return}
@@ -860,7 +881,7 @@ function renderNomina(){
 async function validateMonth(monthKey){
   const entry={id:crypto.randomUUID(),employee_id:currentEmpId,date:monthKey+'-01',type:'validation',shift_time:'',hours:0,auto_calculated:false,validated:true,validated_at:new Date().toISOString(),month:monthKey};
   state.nominaEntries.push(entry);
-  await dbWrite(db.from('night_festive_entries').insert(entry), 'guardar la nomina');
+  await dbWrite(db.from('night_festive_entries').insert(entry), 'guardar la nómina');
   renderNomina();
   showToast('✅ Mes validado — Silvia recibirá la confirmación','success');
 }
@@ -903,7 +924,7 @@ async function saveManualEntry(type,monthKey){
   
   const entry={id:crypto.randomUUID(),employee_id:currentEmpId,date,type,shift_time:SHIFTS[shiftKey]?.time||'',hours,auto_calculated:false,validated:false,validated_at:null,month:monthKey,holiday};
   state.nominaEntries.push(entry);
-  await dbWrite(db.from('night_festive_entries').insert(entry), 'guardar la nomina');
+  await dbWrite(db.from('night_festive_entries').insert(entry), 'guardar la nómina');
   
   document.querySelector('div[style*="fixed"][style*="inset"]')?.remove();
   renderNomina();
@@ -913,7 +934,7 @@ async function saveManualEntry(type,monthKey){
 async function deleteManualEntry(id){
   if(!confirm('¿Eliminar esta entrada manual?'))return;
   state.nominaEntries=state.nominaEntries.filter(e=>e.id!==id);
-  await dbWrite(db.from('night_festive_entries').delete().eq('id',id), 'borrar la nomina');
+  await dbWrite(db.from('night_festive_entries').delete().eq('id',id), 'borrar la nómina');
   renderNomina();
   showToast('Entrada eliminada','success');
 }

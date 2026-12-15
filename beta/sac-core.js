@@ -155,7 +155,17 @@ const COVERAGE_MIN={morning:3,tarde:3,mid:0};
 // Festivos (cargados desde DB)
 let HOLIDAYS={};
 function isHoliday(d){return HOLIDAYS[fmtDate(d)]||null}
-const ANNUAL_HOURS=1698;
+// Horas anuales máximas por año natural (INT-01, 15/12/2026).
+// 2026: 1.698 h. 2027: 1.694 h, confirmado por Mikel. Cada año nuevo hay que añadirlo aquí;
+// un año sin entrada usa el último año conocido.
+const ANNUAL_HOURS_BY_YEAR={2026:1698,2027:1694};
+function horasAnuales(y){if(ANNUAL_HOURS_BY_YEAR[y]!=null)return ANNUAL_HOURS_BY_YEAR[y];const ks=Object.keys(ANNUAL_HOURS_BY_YEAR).map(Number).sort((a,b)=>a-b);return ANNUAL_HOURS_BY_YEAR[ks.at(-1)]}
+// Valor del año en curso, solo para quien no tiene un año de contexto.
+const ANNUAL_HOURS=horasAnuales(new Date().getFullYear());
+// Máximo de días de trabajo seguidos: el siguiente queda bloqueado (confirmado por Mikel, 15/12/2026).
+const MAX_DIAS_SEGUIDOS=5;
+// Año que se está consultando: el de la semana visible. Sin semana, el año en curso.
+function anioVista(){return (typeof state!=='undefined'&&state.currentWeekStart?state.currentWeekStart:new Date()).getFullYear()}
 const ANNUAL_VACATION=22;
 const DAYS=['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado','Domingo'];
 
@@ -228,14 +238,16 @@ function getSwapCountThisYear(eid){const y=String(new Date().getFullYear());retu
 // más de veinte y cualquiera nuevo se olvidaría. Atarla a la tarea no se olvida.
 let _annualCache={},_annualCacheProgramada=false;
 function invalidateStats(){_annualCache={}}
-function getAnnualStats(eid){
+function getAnnualStats(eid,anio){
+  // Sin año explícito se usa el año en curso. La caché se guarda por año y empleado.
+  const year=anio||new Date().getFullYear();
+  const ck=year+'|'+eid;
   if(!_annualCacheProgramada){
     _annualCacheProgramada=true;
     queueMicrotask(()=>{_annualCache={};_annualCacheProgramada=false});
   }
-  if(_annualCache[eid])return _annualCache[eid];
+  if(_annualCache[ck])return _annualCache[ck];
   
-  const year=2026;
   let totalHours=0,workDays=0,vacDays=0,sickDays=0,patDays=0,permDays=0;
   let d=new Date(year+'-01-01T12:00:00');
   const end=new Date(year+'-12-31T12:00:00');
@@ -259,13 +271,14 @@ function getAnnualStats(eid){
     d=addDays(d,1);
   }
   
-  const hoursRemaining=ANNUAL_HOURS-totalHours;
+  const target=horasAnuales(year);
+  const hoursRemaining=target-totalHours;
   const vacRemaining=ANNUAL_VACATION-vacDays;
-  const hoursPct=Math.min(Math.round(totalHours/ANNUAL_HOURS*100),100);
+  const hoursPct=Math.min(Math.round(totalHours/target*100),100);
   const vacPct=Math.min(Math.round(vacDays/ANNUAL_VACATION*100),100);
   
-  const result={totalHours,workDays,vacDays,sickDays,patDays,permDays,hoursRemaining,vacRemaining,hoursPct,vacPct};
-  _annualCache[eid]=result;
+  const result={year,target,totalHours,workDays,vacDays,sickDays,patDays,permDays,hoursRemaining,vacRemaining,hoursPct,vacPct};
+  _annualCache[ck]=result;
   return result;
 }
 function getPendingSwaps(){return state.swapRequests.filter(s=>s.status==='pending')}
@@ -442,7 +455,7 @@ function validate(d,eid,ns){
   if(isClosed(d))al.push({type:'block',msg:'Día cerrado'});
   const prev=getAssign(addDays(d,-1),eid);if(prev.type&&SHIFTS[prev.type]){const r=(24-SHIFTS[prev.type].end)+SHIFTS[ns].start;if(r<12)al.push({type:'error',msg:`Descanso insuficiente: ${r}h entre ${SHIFTS[prev.type].name} y ${SHIFTS[ns].name} (mín 12h)`})}
   const next=getAssign(addDays(d,1),eid);if(next.type&&SHIFTS[next.type]){const r=(24-SHIFTS[ns].end)+SHIFTS[next.type].start;if(r<12)al.push({type:'error',msg:`Descanso insuficiente con día siguiente: ${r}h hasta ${SHIFTS[next.type].name} (mín 12h)`})}
-  const con=getConsecutiveIfAssigned(d,eid);if(con>6)al.push({type:'block',msg:`${emp.name} llevaría ${con} días consecutivos (máx 6)`});else if(con===6)al.push({type:'error',msg:`⚠ ${emp.name} llevaría 6 días consecutivos`});
+  const con=getConsecutiveIfAssigned(d,eid);if(con>MAX_DIAS_SEGUIDOS)al.push({type:'block',msg:`${emp.name} llevaría ${con} días consecutivos (máx ${MAX_DIAS_SEGUIDOS})`});else if(con===MAX_DIAS_SEGUIDOS)al.push({type:'error',msg:`⚠ ${emp.name} llegaría a ${con} días consecutivos, el máximo`});
   const m=getMonday(d);let wwd=0;for(let i=0;i<7;i++){const wd=addDays(m,i);if(fmtDate(wd)===fmtDate(d)){wwd++;continue}if(isWorkDay(wd,eid))wwd++}const wf=7-wwd;
   if(wf<2)al.push({type:'error',msg:`${emp.name} solo tendría ${wf} día${wf!==1?'s':''} libre${wf!==1?'s':''} esta semana. Se generará deuda.`});
   return al
@@ -451,19 +464,19 @@ function validate(d,eid,ns){
 // ===================== SUBSTITUTION ENGINE =====================
 function findCandidates(d,sn){
   // SOLO devuelve candidatos 100% legales: nunca propone a quien rompería
-  // descanso (12h), libranza (>=2 libres/sem) o el máximo de 6 días seguidos.
+  // descanso (12h), libranza (>=2 libres/sem) o el máximo de días seguidos (MAX_DIAS_SEGUIDOS).
   const c=[];for(const emp of employees){
     const a=getAssign(d,emp.id);if(a.type!=='free')continue;if(emp.restrictions.includes(sn))continue;
-    const v=validate(d,emp.id,sn);if(v.some(x=>x.type==='block'))continue; // restricción, ausencia, día cerrado, >6 seguidos
+    const v=validate(d,emp.id,sn);if(v.some(x=>x.type==='block'))continue; // restricción, ausencia, día cerrado, más días seguidos que el máximo
     // límite duro de descanso (12h) con el día anterior y el siguiente
     const prev=getAssign(addDays(d,-1),emp.id),next=getAssign(addDays(d,1),emp.id);
     if(prev.type&&SHIFTS[prev.type]&&((24-SHIFTS[prev.type].end)+SHIFTS[sn].start)<12)continue;
     if(next.type&&SHIFTS[next.type]&&((24-SHIFTS[sn].end)+SHIFTS[next.type].start)<12)continue;
     const m=getMonday(d);let wh=0,wwd=0;for(let i=0;i<7;i++){const wa=getAssign(addDays(m,i),emp.id);if(wa.type&&SHIFTS[wa.type]){wh+=8;wwd++}}
     if(wwd+1>5)continue; // límite duro de libranza: quedaría con menos de 2 días libres esa semana
-    const con=getConsecutiveIfAssigned(d,emp.id),hd=getActiveDebts(emp.id).length>0; // con<=6 garantizado (>6 ya descartado)
+    const con=getConsecutiveIfAssigned(d,emp.id),hd=getActiveDebts(emp.id).length>0; // con<=MAX_DIAS_SEGUIDOS garantizado (lo demás ya descartado)
     // puntuación: reparte la carga (menos horas primero) y aleja del límite de días seguidos
-    let sc=wh;if(hd)sc+=150;if(con===6)sc+=130;else if(con===5)sc+=80;
+    let sc=wh;if(hd)sc+=150;if(con===MAX_DIAS_SEGUIDOS)sc+=130;else if(con===MAX_DIAS_SEGUIDOS-1)sc+=80;
     c.push({employee:emp,weekHours:wh,weekWorkDays:wwd,consecutive:con,wouldExceed5days:false,hasDebt:hd,hasRestWarning:false,score:sc})
   }c.sort((a,b)=>a.score-b.score);return c
 }
