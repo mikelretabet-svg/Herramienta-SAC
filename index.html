@@ -133,7 +133,6 @@
     <button class="btn btn-primary btn-sm" onclick="openAbsenceModal()">+ Ausencia</button>
     <button class="btn btn-sm" onclick="openSwapModal()">🔄 Cambio</button>
     <select id="filterEmployee" onchange="renderSchedule()" style="padding:6px 10px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px"><option value="">Todos los empleados</option></select>
-    <button class="btn btn-sm" onclick="openResetModal()">⟳ Rotación Base</button>
     <button class="btn btn-sm" onclick="openScheduleExport()">📅 Excel</button>
     <button class="btn btn-sm" onclick="openEndaliaExport()">📤 Endalia</button>
     <button class="btn btn-sm" onclick="toggleSidebar()">☰ Alertas</button>
@@ -244,8 +243,8 @@ function renderSchedule(){
   for(const emp of emps){
     let ewd=0;for(let i=0;i<7;i++)if(isWorkDay(dates[i],emp.id))ewd++;const efd=7-ewd,ed=getActiveDebts(emp.id);
     let ne='';if(emp.restrictions.length)ne+=' ⚡';if(ed.length)ne+=' 📋';ne+=` <span style="color:${efd<2?'var(--danger)':'var(--success)'};font-size:10px">${efd}L</span>`;
-    const ann=getAnnualStats(emp.id);
-    h+=`<tr><td class="emp-name" title="${emp.name} — ${ann.totalHours}h/${ANNUAL_HOURS}h · Vac: ${ann.vacDays}/${ANNUAL_VACATION}d">${emp.name}${ne}</td>`;
+    const ann=getAnnualStats(emp.id,anioVista());
+    h+=`<tr><td class="emp-name" title="${emp.name} — ${ann.totalHours}h/${ann.target}h · Vac: ${ann.vacDays}/${ANNUAL_VACATION}d">${emp.name}${ne}</td>`;
     for(let i=0;i<7;i++){
       const d=dates[i],a=getAssign(d,emp.id),t=a.type;let cls='shift-cell ',txt='';
       if(t==='closed'){cls+='free';txt='🔒'}else if(t==='inactive'){cls+='inactive';txt='—'}else if(SHIFTS[t]){cls+=t;txt=SHIFTS[t].time;if(a.modified)txt+=' ✎'}else if(ABSENCES[t]){cls+=t;txt=ABSENCES[t].name}else{cls+='free';txt='—'}
@@ -277,11 +276,11 @@ async function onCellClick(e,ds,eid){
     if(hardAbs&&!absActive&&!isAbsAssign){showToast(`${ABSENCES[hardAbs.type]?.name||hardAbs.type} (hardcoded) — no editable`,'error');return}
     if(isAbsAssign){
       const absName=ABSENCES[curAssign.type]?.name||curAssign.type;
-      if(confirm(`${employees.find(x=>x.id===eid).name} tiene "${absName}" el ${fmtDate(d)}.\n\n¿Revocar y restaurar turno de rotación?`)){
+      if(confirm(`${employees.find(x=>x.id===eid).name} tiene "${absName}" el ${fmtDate(d)}.\n\n¿Quitar la ausencia? El día quedará libre; si debe trabajar, asígnale el turno después.`)){
         delete state.assignments[aKey(d,eid)];
         await dbWrite(db.from('assignments').delete().eq('date',fmtDate(d)).eq('employee_id',eid), 'borrar el turno');
-        await addLog(eid,fmtDate(d),curAssign.type,'rotation','Ausencia revocada desde cuadrante');
-        renderAll();showToast('Ausencia revocada ✓','success');
+        await addLog(eid,fmtDate(d),curAssign.type,'free','Ausencia quitada desde cuadrante');
+        renderAll();showToast('Ausencia quitada: el día queda libre','success');
       }
       return;
     }
@@ -313,7 +312,7 @@ function renderAlerts(){
       const shifts=iss.shift==='tarde'?['afternoon','closing']:iss.shift==='morning'?['morning']:['mid'];
       alerts.push({type:'warning',msg:`${DAYS[di]} ${fmtShort(d)}: ${nm} solo ${iss.have}/${iss.need}`,coverage:true,date:fmtDate(d),shifts,need:iss.need-iss.have})};
     for(const emp of employees){const a=getAssign(d,emp.id);if(!a.type||!SHIFTS[a.type])continue;const nd=addDays(d,1),na=getAssign(nd,emp.id);if(na.type&&SHIFTS[na.type]){const r=(24-SHIFTS[a.type].end)+SHIFTS[na.type].start;if(r<12)alerts.push({type:'error',msg:`${emp.name}: solo ${r}h descanso ${DAYS[di]}→${DAYS[(di+1)%7]}`})}
-    if(di===6||!isWorkDay(addDays(d,1),emp.id)){const con=getConsecutiveWorkDays(d,emp.id);if(con>6)alerts.push({type:'error',msg:`🚫 ${emp.name}: ${con} días consecutivos`});else if(con===6)alerts.push({type:'warning',msg:`⚠ ${emp.name}: 6 días consecutivos`})}}}
+    if(di===6||!isWorkDay(addDays(d,1),emp.id)){const con=getConsecutiveWorkDays(d,emp.id);if(con>MAX_DIAS_SEGUIDOS)alerts.push({type:'error',msg:`🚫 ${emp.name}: ${con} días consecutivos (máx ${MAX_DIAS_SEGUIDOS})`});else if(con===MAX_DIAS_SEGUIDOS)alerts.push({type:'warning',msg:`⚠ ${emp.name}: ${con} días consecutivos, el máximo`})}}}
   for(const emp of employees){const fd=getWeekFreeDays(dates[0],emp.id);if(fd<2)alerts.push({type:fd===0?'error':'warning',msg:`${emp.name}: solo ${fd} día${fd!==1?'s':''} libre${fd!==1?'s':''} esta semana`})}
   const debts=state.dayDebts.filter(d=>!d.resolved);
   let visibleAlerts=0;
@@ -393,7 +392,7 @@ function toggleAlertSuggestions(dateStr,shiftsStr,need,el){
         if(c.wouldExceed5days)warns.push('pierde 2º libre');
         if(c.hasDebt)warns.push('deuda');
         if(c.hasRestWarning)warns.push('descanso');
-        if(c.consecutive>=5)warns.push(`${c.consecutive+1}d seguidos`);
+        if(c.consecutive+1>=MAX_DIAS_SEGUIDOS)warns.push(`${c.consecutive+1}d seguidos`);
         const warnHtml=warns.length?`<div style="color:var(--warning);font-size:9px">⚠ ${warns.join(' · ')}</div>`:'';
         const assignBtn=canEdit?`<button class="btn btn-sm" style="font-size:9px;padding:2px 8px;background:var(--accent);color:#fff;border:none" onclick="event.stopPropagation();assignFromAlert('${dateStr}','${c.employee.id}','${sn}')">Asignar</button>`:'';
         h+=`<div style="display:flex;align-items:center;justify-content:space-between;padding:4px 6px;background:var(--bg);border-radius:4px;margin-bottom:3px;font-size:11px">
@@ -543,7 +542,7 @@ function getTaskStats(){
   const stats={};
   for(const emp of employees)stats[emp.id]={medios:0,worked:0,name:emp.name};
   
-  const y=2026;
+  const y=anioVista();
   let d=new Date(y+'-01-01T12:00:00');
   const end=new Date(y+'-12-31T12:00:00');
   while(d<=end){
@@ -970,7 +969,7 @@ function clearWeekTasks(){
 
 // ===================== ADMIN NÓMINA =====================
 
-let adminNominaMonth=new Date().getMonth(),adminNominaYear=2026;
+let adminNominaMonth=new Date().getMonth(),adminNominaYear=new Date().getFullYear();
 
 function renderAdminNomina(){
   const monthNames=MONTHS;
@@ -1196,19 +1195,19 @@ function exportAdminNomina(monthKey){
 
 function renderEmployees(){let html='';for(const emp of employees){const m=state.currentWeekStart;let wh=0,wd=0;for(let i=0;i<7;i++){const a=getAssign(addDays(m,i),emp.id);if(SHIFTS[a.type]){wh+=getShiftHours(a.type);wd++}}const fd=7-wd,debts=getActiveDebts(emp.id),con=getConsecutiveWorkDays(new Date(),emp.id);
   const sr=getSwapCountThisYear(emp.id),sc=state.swapRequests.filter(s=>s.cover_id===emp.id&&s.status==='approved').length,sp=state.swapRequests.filter(s=>s.requester_id===emp.id&&s.status==='approved'&&!s.return_resolved).length;
-  const ann=getAnnualStats(emp.id);
+  const ann=getAnnualStats(emp.id,anioVista());
   html+=`<div class="emp-card"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><h4 style="margin:0">${emp.name}${emp.restrictions.length?' ⚡':''}${debts.length?' 📋':''}</h4><button class="btn btn-sm" style="flex-shrink:0;background:transparent;border:1px solid var(--danger);color:var(--danger);padding:2px 8px;font-size:11px" onclick="openBajaModal('${emp.id}')">Baja</button></div>`;
   // Weekly stats
   html+=`<div style="display:flex;gap:16px;font-size:12px;color:var(--text2);margin-bottom:6px"><span>Semana: <strong style="color:var(--text)">${wh}h</strong> · <strong style="color:${wd>5?'var(--warning)':'var(--text)'}"> ${wd}d</strong> · <strong style="color:${fd<2?'var(--danger)':'var(--success)'}">${fd}L</strong></span></div>`;
   // Annual hours bar
   const hCol=ann.hoursPct>100?'var(--danger)':ann.hoursPct>80?'var(--warning)':'var(--accent)';
-  html+=`<div style="margin-bottom:4px"><div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:2px"><span style="color:var(--text2)">Horas anuales</span><span style="color:${hCol};font-weight:600">${ann.totalHours}h / ${ANNUAL_HOURS}h <span style="color:var(--text3)">(quedan ${ann.hoursRemaining}h)</span></span></div><div style="height:6px;background:var(--bg);border-radius:3px;overflow:hidden"><div style="width:${ann.hoursPct}%;height:100%;background:${hCol};border-radius:3px;transition:width .3s"></div></div></div>`;
+  html+=`<div style="margin-bottom:4px"><div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:2px"><span style="color:var(--text2)">Horas anuales</span><span style="color:${hCol};font-weight:600">${ann.totalHours}h / ${ann.target}h <span style="color:var(--text3)">(quedan ${ann.hoursRemaining}h)</span></span></div><div style="height:6px;background:var(--bg);border-radius:3px;overflow:hidden"><div style="width:${ann.hoursPct}%;height:100%;background:${hCol};border-radius:3px;transition:width .3s"></div></div></div>`;
   // Vacation bar
   const vCol=ann.vacDays>ANNUAL_VACATION?'var(--danger)':ann.vacPct>80?'var(--warning)':'var(--vacation)';
   html+=`<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;font-size:10px;margin-bottom:2px"><span style="color:var(--text2)">Vacaciones</span><span style="color:${vCol};font-weight:600">${ann.vacDays}d / ${ANNUAL_VACATION}d <span style="color:var(--text3)">(quedan ${ann.vacRemaining}d)</span></span></div><div style="height:6px;background:var(--bg);border-radius:3px;overflow:hidden"><div style="width:${ann.vacPct}%;height:100%;background:${vCol};border-radius:3px;transition:width .3s"></div></div></div>`;
   // Other absences summary
   if(ann.sickDays||ann.patDays||ann.permDays){html+=`<div style="font-size:10px;color:var(--text3);margin-bottom:4px">`;if(ann.patDays)html+=`Paternidad: ${ann.patDays}d · `;if(ann.sickDays)html+=`Baja: ${ann.sickDays}d · `;if(ann.permDays)html+=`Permisos: ${ann.permDays}d · `;html=html.replace(/ · $/,'');html+=`</div>`}
-  if(con>=5)html+=`<div style="font-size:11px;padding:3px 8px;background:rgba(245,158,11,.15);border-radius:4px;color:var(--warning);margin-bottom:4px">⚠ ${con} días consecutivos</div>`;
+  if(con>=MAX_DIAS_SEGUIDOS)html+=`<div style="font-size:11px;padding:3px 8px;background:rgba(245,158,11,.15);border-radius:4px;color:var(--warning);margin-bottom:4px">⚠ ${con} días consecutivos</div>`;
   if(sr>0||sc>0)html+=`<div style="font-size:11px;padding:3px 8px;background:var(--swap-bg);border-radius:4px;color:var(--swap);margin-bottom:4px;display:flex;gap:12px"><span>🔄 Solicitados: <strong>${sr}</strong></span><span>Cubiertos: <strong>${sc}</strong></span>${sp>0?`<span style="color:var(--warning)">Devolver: <strong>${sp}</strong></span>`:''}</div>`;
   if(emp.restrictions.length)html+=emp.restrictions.map(r=>`<span class="emp-tag" style="background:var(--sick-bg);color:var(--sick)">🚫 No ${SHIFTS[r]?.name||r}</span>`).join('');
   if(emp.preferences.length)html+=emp.preferences.map(p=>`<span class="emp-tag" style="background:var(--mid-bg);color:var(--mid)">⭐ ${SHIFTS[p]?.name||p}</span>`).join('');
@@ -1217,8 +1216,8 @@ function renderEmployees(){let html='';for(const emp of employees){const m=state
   const abs=state.absences.filter(a=>a.employee_id===emp.id&&a.status==='approved');if(abs.length){html+='<div style="margin-top:6px">';for(const a of abs)html+=`<div style="font-size:11px;padding:3px 6px;background:var(--bg);border-radius:4px;margin-bottom:2px">${ABSENCES[a.type]?.name||a.type}: ${a.start_date} → ${a.end_date||'?'} <span style="cursor:pointer;color:var(--danger);margin-left:4px" onclick="removeAbsence('${a.id}')">✕</span></div>`;html+='</div>'}
   html+='</div>'}
   // Summary table
-  let sh=`<div style="background:var(--bg2);border-radius:8px;padding:12px;border:1px solid var(--border);overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="border-bottom:1px solid var(--border)"><th style="text-align:left;padding:4px 8px;color:var(--text3)">Empleado</th><th style="text-align:right;padding:4px 6px;color:var(--accent)">Horas</th><th style="text-align:right;padding:4px 6px;color:var(--text3)">/${ANNUAL_HOURS}</th><th style="text-align:right;padding:4px 6px;color:var(--vacation)">Vac.</th><th style="text-align:right;padding:4px 6px;color:var(--text3)">/${ANNUAL_VACATION}</th><th style="text-align:right;padding:4px 6px;color:var(--text3)">Pat.</th><th style="text-align:right;padding:4px 6px;color:var(--text3)">Baja</th></tr>`;
-  for(const emp of employees){const a=getAnnualStats(emp.id);const hCol=a.hoursRemaining<0?'var(--danger)':a.hoursPct>80?'var(--warning)':'var(--text)';const vCol=a.vacRemaining<0?'var(--danger)':'var(--text)';sh+=`<tr style="border-bottom:1px solid var(--border)"><td style="padding:3px 8px;font-weight:600">${emp.name}</td><td style="text-align:right;padding:3px 6px;color:${hCol};font-weight:600">${a.totalHours}</td><td style="text-align:right;padding:3px 6px;color:var(--text3)">${a.hoursRemaining>0?'-'+a.hoursRemaining:'+'+Math.abs(a.hoursRemaining)}</td><td style="text-align:right;padding:3px 6px;color:${vCol};font-weight:600">${a.vacDays}</td><td style="text-align:right;padding:3px 6px;color:var(--text3)">${a.vacRemaining>0?a.vacRemaining+' rest.':'✓'}</td><td style="text-align:right;padding:3px 6px;color:var(--text3)">${a.patDays||'-'}</td><td style="text-align:right;padding:3px 6px;color:var(--text3)">${a.sickDays||'-'}</td></tr>`}
+  let sh=`<div style="background:var(--bg2);border-radius:8px;padding:12px;border:1px solid var(--border);overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:11px"><tr style="border-bottom:1px solid var(--border)"><th style="text-align:left;padding:4px 8px;color:var(--text3)">Empleado</th><th style="text-align:right;padding:4px 6px;color:var(--accent)">Horas</th><th style="text-align:right;padding:4px 6px;color:var(--text3)">/${horasAnuales(anioVista())}</th><th style="text-align:right;padding:4px 6px;color:var(--vacation)">Vac.</th><th style="text-align:right;padding:4px 6px;color:var(--text3)">/${ANNUAL_VACATION}</th><th style="text-align:right;padding:4px 6px;color:var(--text3)">Pat.</th><th style="text-align:right;padding:4px 6px;color:var(--text3)">Baja</th></tr>`;
+  for(const emp of employees){const a=getAnnualStats(emp.id,anioVista());const hCol=a.hoursRemaining<0?'var(--danger)':a.hoursPct>80?'var(--warning)':'var(--text)';const vCol=a.vacRemaining<0?'var(--danger)':'var(--text)';sh+=`<tr style="border-bottom:1px solid var(--border)"><td style="padding:3px 8px;font-weight:600">${emp.name}</td><td style="text-align:right;padding:3px 6px;color:${hCol};font-weight:600">${a.totalHours}</td><td style="text-align:right;padding:3px 6px;color:var(--text3)">${a.hoursRemaining>0?'-'+a.hoursRemaining:'+'+Math.abs(a.hoursRemaining)}</td><td style="text-align:right;padding:3px 6px;color:${vCol};font-weight:600">${a.vacDays}</td><td style="text-align:right;padding:3px 6px;color:var(--text3)">${a.vacRemaining>0?a.vacRemaining+' rest.':'✓'}</td><td style="text-align:right;padding:3px 6px;color:var(--text3)">${a.patDays||'-'}</td><td style="text-align:right;padding:3px 6px;color:var(--text3)">${a.sickDays||'-'}</td></tr>`}
   sh+='</table></div>';
   document.getElementById('empSummary').innerHTML=sh;
   document.getElementById('employeeList').innerHTML=html}
@@ -1256,8 +1255,8 @@ function renderMetrics(){
   const container=document.getElementById('metricsContent');
   // Capture current filter values BEFORE replacing DOM
   const sEl=document.getElementById('metricStart'),eEl=document.getElementById('metricEnd'),empEl=document.getElementById('metricEmp');
-  const sd=sEl&&sEl.value?sEl.value:'2026-01-01';
-  const ed=eEl&&eEl.value?eEl.value:'2026-12-31';
+  const sd=sEl&&sEl.value?sEl.value:new Date().getFullYear()+'-01-01';
+  const ed=eEl&&eEl.value?eEl.value:new Date().getFullYear()+'-12-31';
   const empFilter=empEl?empEl.value:'all';
   container.innerHTML='<div style="padding:40px;text-align:center;color:var(--text3)">Calculando métricas...</div>';
   setTimeout(()=>{ try{ _doRenderMetrics(container,sd,ed,empFilter) }catch(err){ container.innerHTML=`<div style="color:var(--danger);padding:20px"><h3>Error</h3><pre style="font-size:11px;margin-top:8px;color:var(--text2)">${err.message}</pre></div>` } },30);
@@ -1324,7 +1323,7 @@ function _doRenderMetrics(container,sd,ed,empFilter){
       <input type="date" id="metricStart" value="${sd}" onchange="renderMetrics()" style="padding:5px 8px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;font-family:inherit">
       <span style="color:var(--text3);font-size:12px">→</span>
       <input type="date" id="metricEnd" value="${ed}" onchange="renderMetrics()" style="padding:5px 8px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12px;font-family:inherit">
-      <button class="btn btn-sm" onclick="document.getElementById('metricStart').value='2026-01-01';document.getElementById('metricEnd').value='2026-12-31';renderMetrics()" style="font-size:10px">Año</button>
+      <button class="btn btn-sm" onclick="document.getElementById('metricStart').value='${new Date().getFullYear()}-01-01';document.getElementById('metricEnd').value='${new Date().getFullYear()}-12-31';renderMetrics()" style="font-size:10px">Año</button>
       <button class="btn btn-sm" style="background:var(--success);color:#fff;border-color:var(--success)" onclick="exportMetrics()">📥 Excel</button>
     </div>
   </div>`;
@@ -1339,12 +1338,12 @@ function _doRenderMetrics(container,sd,ed,empFilter){
   const totalVac=empStats.reduce((s,e)=>s+e.vacDays,0);
   const totalGaps=monthGaps.reduce((s,v)=>s+v,0);
   const avgH=filteredEmps.length?Math.round(totalH/filteredEmps.length):0;
-  const propTarget=Math.round(ANNUAL_HOURS*totalDays/365);
+  const propTarget=Math.round(horasAnuales(Number(sd.slice(0,4)))*totalDays/365);
   html+=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px">
     <div style="background:var(--bg2);border-radius:8px;padding:14px;border:1px solid var(--border)"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Horas ${empLabel}</div><div style="font-size:24px;font-weight:700;color:var(--accent);margin-top:4px">${totalH.toLocaleString()}</div><div style="font-size:11px;color:var(--text3)">${isSingle?totalDays+'d período':'Media '+avgH+'h/pers · '+totalDays+'d'}</div></div>
     <div style="background:var(--bg2);border-radius:8px;padding:14px;border:1px solid var(--border)"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Vacaciones</div><div style="font-size:24px;font-weight:700;color:var(--vacation);margin-top:4px">${totalVac}</div><div style="font-size:11px;color:var(--text3)">${isSingle?'de '+ANNUAL_VACATION+' días':'de '+filteredEmps.length*ANNUAL_VACATION+' totales'}</div></div>
     <div style="background:var(--bg2);border-radius:8px;padding:14px;border:1px solid var(--border)"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Gaps cobertura</div><div style="font-size:24px;font-weight:700;color:${totalGaps>20?'var(--danger)':'var(--success)'};margin-top:4px">${totalGaps}</div><div style="font-size:11px;color:var(--text3)">turnos bajo mínimo</div></div>
-    <div style="background:var(--bg2);border-radius:8px;padding:14px;border:1px solid var(--border)"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Obj. proporcional</div><div style="font-size:24px;font-weight:700;color:${isSingle&&totalH>propTarget*1.05?'var(--danger)':'var(--text)'};margin-top:4px">${propTarget}h</div><div style="font-size:11px;color:var(--text3)">${ANNUAL_HOURS}h × ${totalDays}/365d</div></div>
+    <div style="background:var(--bg2);border-radius:8px;padding:14px;border:1px solid var(--border)"><div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Obj. proporcional</div><div style="font-size:24px;font-weight:700;color:${isSingle&&totalH>propTarget*1.05?'var(--danger)':'var(--text)'};margin-top:4px">${propTarget}h</div><div style="font-size:11px;color:var(--text3)">${horasAnuales(Number(sd.slice(0,4)))}h × ${totalDays}/365d</div></div>
   </div>`;
   
   // === HORAS POR EMPLEADO ===
@@ -1416,8 +1415,8 @@ function exportMetrics(){
   const rows1=empStats.map(es=>({
     'Empleado':es.emp.name,
     'Horas período':es.totalHours,
-    'Objetivo anual':ANNUAL_HOURS,
-    'Horas restantes':ANNUAL_HOURS-es.totalHours,
+    'Objetivo anual':horasAnuales(Number(sd.slice(0,4))),
+    'Horas restantes':horasAnuales(Number(sd.slice(0,4)))-es.totalHours,
     'Días trabajados':es.workDays,
     'Vacaciones usadas':es.vacDays,
     'Vacaciones totales':ANNUAL_VACATION,
@@ -2413,76 +2412,8 @@ function navTo(id){switchPanel(id)}
 function toggleNav(){document.getElementById('navside').classList.toggle('collapsed')}
 function toggleSidebar(){document.getElementById('sidebar').classList.toggle('collapsed')}
 
-function openResetModal(){
-  const dates=weekDates(state.currentWeekStart);
-  const defStart=fmtDate(dates[0]),defEnd=fmtDate(dates[6]);
-  document.getElementById('modalContainer').innerHTML=`
-    <div class="modal-overlay" onclick="closeModal()">
-      <div class="modal" onclick="event.stopPropagation()">
-        <h3>⟳ Restaurar Rotación Base</h3>
-        <div style="background:rgba(239,68,68,.1);border:1px solid rgba(239,68,68,.25);border-radius:6px;padding:10px;margin-bottom:16px;font-size:12px;color:var(--danger)">
-          Elimina todos los cambios manuales en el rango seleccionado y restaura la rotación original del ciclo de 4 semanas.
-        </div>
-        <div class="modal-field">
-          <label>Fecha inicio</label>
-          <input type="date" id="resetStart" value="${defStart}">
-        </div>
-        <div class="modal-field">
-          <label>Fecha fin</label>
-          <input type="date" id="resetEnd" value="${defEnd}">
-        </div>
-        <div class="modal-field">
-          <label>Empleados</label>
-          <select id="resetEmp" style="width:100%;padding:8px 12px;background:var(--bg3);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px">
-            <option value="all">Todos los empleados</option>
-            ${employees.map(e=>'<option value="'+e.id+'">'+e.name+'</option>').join('')}
-          </select>
-        </div>
-        <div id="resetPreview" style="margin-top:8px;font-size:12px;color:var(--text2)"></div>
-        <div class="modal-actions">
-          <button class="btn" onclick="closeModal()">Cancelar</button>
-          <button class="btn" style="background:rgba(239,68,68,.15);color:var(--danger);border-color:rgba(239,68,68,.25)" onclick="previewReset()">Vista previa</button>
-          <button class="btn btn-primary" onclick="executeReset()">Restaurar</button>
-        </div>
-      </div>
-    </div>`;
-}
-function previewReset(){
-  const sd=document.getElementById('resetStart').value,ed=document.getElementById('resetEnd').value,empId=document.getElementById('resetEmp').value;
-  if(!sd||!ed){showToast('Selecciona fechas','error');return}
-  let d=new Date(sd+'T12:00:00'),end=new Date(ed+'T12:00:00'),count=0,days=0;
-  const targetEmps=empId==='all'?employees:employees.filter(e=>e.id===empId);
-  while(d<=end){days++;for(const e of targetEmps){const k=aKey(d,e.id);if(state.assignments[k]||PRE_ASSIGN[aKey(d,e.id)])count++}d=addDays(d,1)}
-  document.getElementById('resetPreview').innerHTML=`<div style="padding:8px;background:var(--bg3);border-radius:6px">Se resetearán <strong style="color:var(--text)">${count} asignaciones</strong> en <strong style="color:var(--text)">${days} días</strong> para <strong style="color:var(--text)">${targetEmps.length} empleado${targetEmps.length>1?'s':''}</strong>.</div>`;
-}
-async function executeReset(){
-  const sd=document.getElementById('resetStart').value,ed=document.getElementById('resetEnd').value,empId=document.getElementById('resetEmp').value;
-  if(!sd||!ed){showToast('Selecciona fechas','error');return}
-  if(!confirm(`¿Restaurar rotación base del ${sd} al ${ed}${empId!=='all'?' para '+employees.find(e=>e.id===empId)?.name:''}? Se perderán todos los cambios manuales.`))return;
-  let d=new Date(sd+'T12:00:00'),end=new Date(ed+'T12:00:00'),count=0;
-  const targetEmps=empId==='all'?employees:employees.filter(e=>e.id===empId);
-  while(d<=end){
-    for(const e of targetEmps){
-      const k=aKey(d,e.id);
-      if(state.assignments[k]){delete state.assignments[k];count++}
-      await dbWrite(db.from('assignments').delete().eq('date',fmtDate(d)).eq('employee_id',e.id), 'borrar el turno');
-    }
-    d=addDays(d,1);
-  }
-  // Clear related debts for the reset period
-  const resetStart=new Date(sd+'T12:00:00'),resetEnd=new Date(ed+'T12:00:00');
-  let w=getMonday(resetStart);
-  while(w<=resetEnd){
-    const ws=fmtDate(w);
-    for(const e of targetEmps){
-      const did='auto_'+ws+'_'+e.id;
-      state.dismissedDebts.add(did);
-      state.dayDebts=state.dayDebts.filter(x=>x.id!==did);
-    }
-    w=addDays(w,7);
-  }
-  closeModal();renderAll();showToast(`⟳ Rotación restaurada: ${count} cambios eliminados`,'success');
-}
+// INT-01 (15/12/2026): eliminadas openResetModal, previewReset y executeReset («Rotación Base»).
+// La rotación está vacía desde junio de 2026, así que «restaurar» solo borraba turnos reales.
 
 
 async function loadFromDB(){
@@ -2543,7 +2474,7 @@ function generateNotifications(){
   
   // 4. Employees over proportional hours target
   const dayOfYear=Math.floor((today-new Date(today.getFullYear(),0,1))/(86400000));
-  const propTarget=Math.round(ANNUAL_HOURS*dayOfYear/365);
+  const propTarget=Math.round(horasAnuales(today.getFullYear())*dayOfYear/365);
   const overEmps=[];
   for(const emp of employees){
     if(['jesus','ainara','leire','inigo','rocio','alaba1','alaba2','alejandro','laura','angel','nathalia','patricia_g'].includes(emp.id))continue;
@@ -2733,7 +2664,7 @@ function updateNotifBadge(){
 }
 
 // ===================== PLANIFICADOR ANUAL =====================
-let plan={year:2027,step:1,employees:[],rotation:{},absences:[],holidays:{},closedDays:['12-25','01-01'],params:{annualHours:1698,vacDays:22,covMin:{morning:3,tarde:3,mid:0}},refDate:'2025-01-06',generated:null};
+let plan={year:2027,step:1,employees:[],rotation:{},absences:[],holidays:{},closedDays:['12-25','01-01'],params:{annualHours:horasAnuales(2027),vacDays:22,covMin:{morning:3,tarde:3,mid:0}},refDate:'2025-01-06',generated:null};
 
 function initPlan(){
   plan.employees=JSON.parse(JSON.stringify(employees)).map(e=>({...e,included:true,availStart:null,availEnd:null}));

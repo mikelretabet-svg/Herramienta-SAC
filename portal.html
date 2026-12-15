@@ -294,7 +294,7 @@ function renderHome(){
   const ann=getAnnualStats(currentEmpId);
   const today=new Date();today.setHours(12,0,0,0);
   const dayOfYear=Math.floor((today-new Date(today.getFullYear(),0,1))/86400000);
-  const propTarget=Math.round(ANNUAL_HOURS*dayOfYear/365);
+  const propTarget=Math.round(ann.target*dayOfYear/365);
   const hoursDiff=ann.totalHours-propTarget;
   const hourCol=hoursDiff>50?'var(--warning)':hoursDiff<-50?'var(--danger)':'var(--success)';
 
@@ -433,7 +433,7 @@ function renderHome(){
   h+=`<div class="card"><div class="card-title">📊 Mis horas</div>
     <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
       <span>Horas trabajadas</span>
-      <span style="font-weight:700;color:${hourCol}">${ann.totalHours}h / ${ANNUAL_HOURS}h</span>
+      <span style="font-weight:700;color:${hourCol}">${ann.totalHours}h / ${ann.target}h</span>
     </div>
     <div class="progress-bar"><div class="progress-fill" style="width:${Math.min(ann.hoursPct,100)}%;background:${hourCol}"></div></div>
     <div style="font-size:11px;color:var(--text3);margin-top:4px">${hoursDiff>=0?'+':''}${hoursDiff}h vs objetivo proporcional (${propTarget}h)</div>
@@ -453,7 +453,7 @@ function renderHome(){
 
   // Shift distribution
   const shifts={morning:0,mid:0,afternoon:0,closing:0};
-  let d2=new Date('2026-01-01T12:00:00');
+  let d2=new Date(today.getFullYear(),0,1,12);
   while(d2<=today){
     const a=getAssign(d2,currentEmpId);
     if(a.type==='morning')shifts.morning++;
@@ -515,7 +515,7 @@ function renderWeekRows(dates,today){
 }
 
 // ===================== CALENDAR =====================
-let calMonth=new Date().getMonth(),calYear=2026;
+let calMonth=new Date().getMonth(),calYear=new Date().getFullYear();
 function renderCalendar(){
   const daysInMonth=new Date(calYear,calMonth+1,0).getDate();
   const firstDow=(new Date(calYear,calMonth,1).getDay()+6)%7;
@@ -581,12 +581,12 @@ function renderCalendar(){
   // ANNUAL HEATMAP
   const monthNamesShort=MONTHS_SHORT;
   
-  h+=`<div class="card" style="margin-top:12px"><div class="card-title">📅 Mi año 2026</div>
+  h+=`<div class="card" style="margin-top:12px"><div class="card-title">📅 Mi año ${calYear}</div>
     <div style="overflow-x:auto"><div style="display:flex;gap:3px;min-width:700px">`;
   
   for(let mo=0;mo<12;mo++){
-    const dim=new Date(2026,mo+1,0).getDate();
-    const fd=(new Date(2026,mo,1).getDay()+6)%7;
+    const dim=new Date(calYear,mo+1,0).getDate();
+    const fd=(new Date(calYear,mo,1).getDay()+6)%7;
     
     h+=`<div style="flex:1;min-width:52px"><div style="text-align:center;font-size:9px;font-weight:700;color:var(--text3);margin-bottom:3px">${monthNamesShort[mo]}</div>`;
     h+=`<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:1px">`;
@@ -594,7 +594,7 @@ function renderCalendar(){
     for(let i=0;i<fd;i++)h+=`<div style="width:7px;height:7px"></div>`;
     
     for(let day=1;day<=dim;day++){
-      const d=new Date(2026,mo,day,12);
+      const d=new Date(calYear,mo,day,12);
       const a=getAssign(d,currentEmpId);
       const t=a.type;
       const hol2=isHoliday(d);
@@ -714,7 +714,7 @@ function mergeWithManual(autoEntries,manualEntries,type,month){
   return Array.from(merged.values()).sort((a,b)=>a.date.localeCompare(b.date));
 }
 
-let nominaMonth=new Date().getMonth(),nominaYear=2026;
+let nominaMonth=new Date().getMonth(),nominaYear=new Date().getFullYear();
 
 function renderNomina(){
   if(!cobraNocturnas(currentEmpId)){document.getElementById('panel-nomina').innerHTML='';return}
